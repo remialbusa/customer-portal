@@ -10,7 +10,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Locked;
 use Livewire\Volt\Component;
 
-new #[Layout('layouts.guest')] class extends Component
+new #[Layout('layouts.guest-access')] class extends Component
 {
     #[Locked]
     public string $token = '';
@@ -39,9 +39,6 @@ new #[Layout('layouts.guest')] class extends Component
             'password' => ['required', 'string', 'confirmed', Rules\Password::defaults()],
         ]);
 
-        // Here we will attempt to reset the user's password. If it is successful we
-        // will update the password on an actual user model and persist it to the
-        // database. Otherwise we will parse the error and return the response.
         $status = Password::reset(
             $this->only('email', 'password', 'password_confirmation', 'token'),
             function ($user) {
@@ -54,9 +51,6 @@ new #[Layout('layouts.guest')] class extends Component
             }
         );
 
-        // If the password was successfully reset, we will redirect the user back to
-        // the application's home authenticated view. If there is an error we can
-        // redirect them back to where they came from with their error message.
         if ($status != Password::PASSWORD_RESET) {
             $this->addError('email', __($status));
 
@@ -69,47 +63,45 @@ new #[Layout('layouts.guest')] class extends Component
     }
 }; ?>
 
-<div class="animate-enter rounded-2xl bg-base-100 border border-base-300/70 shadow-[0_12px_36px_0_rgba(30,36,64,0.07)] px-9 py-8 space-y-5">
-    <div>
-        <p class="text-xs font-semibold tracking-widest uppercase text-base-content/50 mb-1">
-            Password recovery
-        </p>
-        <h1 class="font-semibold text-2xl text-base-content leading-tight">
-            Reset your password
-        </h1>
-    </div>
+<section class="ga-card" aria-labelledby="ga-title">
+    <p class="ga-eyebrow">Password recovery</p>
+    <h1 id="ga-title">Reset your password</h1>
 
-    <form wire:submit="resetPassword" class="space-y-4">
-        <!-- Email Address -->
-        <div>
-            <x-input-label for="email" :value="__('Email')" />
-            <x-text-input wire:model="email" id="email" class="block mt-1 w-full" type="email" name="email" required autofocus autocomplete="username" />
-            <x-input-error :messages="$errors->get('email')" class="mt-2" />
+    @if (session('status'))
+        <div class="ga-alert" role="status">{{ session('status') }}</div>
+    @endif
+
+    <form class="ga-form" wire:submit="resetPassword">
+        <div class="ga-field">
+            <label for="email">Email</label>
+            <input class="ga-input" wire:model="email" id="email" type="email" name="email"
+                   required autofocus autocomplete="username"
+                   @error('email') aria-invalid="true" aria-describedby="email-error" @enderror>
+            @error('email') <p class="ga-field-hint" id="email-error">{{ $message }}</p> @enderror
         </div>
 
-        <!-- Password -->
-        <div>
-            <x-input-label for="password" :value="__('Password')" />
-            <x-text-input wire:model="password" id="password" class="block mt-1 w-full" type="password" name="password" required autocomplete="new-password" />
-            <x-input-error :messages="$errors->get('password')" class="mt-2" />
+        <div class="ga-field">
+            <label for="password">Password</label>
+            <input class="ga-input" wire:model="password" id="password" type="password" name="password"
+                   required autocomplete="new-password"
+                   @error('password') aria-invalid="true" aria-describedby="password-error" @enderror>
+            @error('password') <p class="ga-field-hint" id="password-error">{{ $message }}</p> @enderror
         </div>
 
-        <!-- Confirm Password -->
-        <div>
-            <x-input-label for="password_confirmation" :value="__('Confirm Password')" />
-
-            <x-text-input wire:model="password_confirmation" id="password_confirmation" class="block mt-1 w-full"
-                          type="password"
-                          name="password_confirmation" required autocomplete="new-password" />
-
-            <x-input-error :messages="$errors->get('password_confirmation')" class="mt-2" />
+        <div class="ga-field">
+            <label for="password_confirmation">Confirm password</label>
+            <input class="ga-input" wire:model="password_confirmation" id="password_confirmation" type="password"
+                   name="password_confirmation" required autocomplete="new-password"
+                   @error('password_confirmation') aria-invalid="true" aria-describedby="confirmation-error" @enderror>
+            @error('password_confirmation') <p class="ga-field-hint" id="confirmation-error">{{ $message }}</p> @enderror
         </div>
 
-        <div class="flex items-center justify-end">
-            <x-primary-button>
-                {{ __('Reset password') }}
-            </x-primary-button>
-        </div>
+        <button class="ga-button" type="submit" wire:loading.attr="disabled" wire:target="resetPassword">
+            <span wire:loading.remove wire:target="resetPassword">Reset password</span>
+            <span wire:loading wire:target="resetPassword">Saving&hellip;</span>
+        </button>
     </form>
-</div>
 
+    <hr class="ga-rule">
+    <p class="ga-note"><a href="{{ route('login') }}">Back to sign in</a></p>
+</section>
