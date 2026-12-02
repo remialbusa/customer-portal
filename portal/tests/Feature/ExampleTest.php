@@ -10,13 +10,17 @@ class ExampleTest extends TestCase
 {
     use RefreshDatabase;
     /**
-     * Guests hitting / land on the sign-in page (no landing page).
+     * Guests hitting / see the public landing page.
      */
-    public function test_guests_are_redirected_to_login(): void
+    public function test_guests_see_the_landing_page(): void
     {
         $response = $this->get('/');
 
-        $response->assertRedirect(route('login', absolute: false));
+        $response
+            ->assertOk()
+            ->assertSee('Laboratory service,')
+            ->assertSee('Need access?')
+            ->assertDontSee('/access-help');
     }
 
     /**

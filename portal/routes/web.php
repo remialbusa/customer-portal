@@ -11,12 +11,10 @@ use App\Http\Controllers\Tsp\InternalNoteController as TspInternalNoteController
 use App\Http\Controllers\Tsp\TimeEntryController as TspTimeEntryController;
 use Illuminate\Support\Facades\Route;
 
-// Landing page removed: guests go straight to sign-in, signed-in
-// users to their home dashboard. (The old welcome view is deleted;
-// post-logout redirects to '/' land on the login form.)
+// Public landing for guests; signed-in users go to their home dashboard.
 Route::get('/', function () {
     if (! auth()->check()) {
-        return redirect()->route('login');
+        return view('landing');
     }
 
     return redirect()->route(auth()->user()->homeRoute());
@@ -28,10 +26,11 @@ Route::get('/', function () {
 Route::middleware(['auth'])->get('/tickets/go', [\App\Http\Controllers\TicketSearchController::class, 'go'])
     ->name('tickets.go');
 
-// Static Help & Support page (nav help icon + dashboard actions +
-// guest sign-in top bar). Public: content is generic guidance and
-// role-gated sections default to the customer view for guests.
-Route::view('/help', 'help')->name('help');
+// Static Help & Support page. Guests get the public guest-help skin;
+// signed-in users keep the existing role-aware Help page.
+Route::get('/help', function () {
+    return auth()->check() ? view('help') : view('help-guest');
+})->name('help');
 
 // Offline fallback page. Served from the service worker's cache when a
 // navigation fails while the device is offline (see public/sw.js). It

@@ -6,8 +6,11 @@ export default defineConfig({
         laravel({
             input: [
                 'resources/css/app.css',
+                'resources/css/guest-access.css',
+                'resources/css/landing.css',
                 'resources/js/app.js',
                 'resources/js/guest.js',
+                'resources/js/landing.js',
                 'resources/js/portal/offline-tsr.js',
             ],
             refresh: true,
