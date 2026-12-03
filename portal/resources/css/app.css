@@ -389,3 +389,80 @@ textarea.tsr-input { resize: vertical; }
     .tsr-actions { gap: 8px; }
     .tsr-actions .tsr-button { padding-inline: 12px; }
 }
+
+/* Customer and technician profiles */
+body:has(.profile-workspace) { background: #f3f0e6; }
+.profile-workspace {
+    --profile-ink: #0b223f;
+    --profile-green: #28663d;
+    --profile-paper: #f3f0e6;
+    --profile-card: #fbfaf5;
+    --profile-line: #d7d2bf;
+    --profile-muted: #4d5a6f;
+    display: grid;
+    gap: 20px;
+    width: min(100% - 32px, 712px);
+    margin: 0 auto 24px;
+    color: var(--profile-ink);
+}
+.profile-heading { padding-block: 6px 8px; }
+.profile-heading h1 { margin: 8px 0; font-size: clamp(2.5rem, 6vw, 3.5rem); font-weight: 800; line-height: 1.08; letter-spacing: -.045em; }
+.profile-heading h1 em { color: var(--profile-green); font-family: Georgia, serif; font-weight: 400; }
+.profile-heading p { color: var(--profile-muted); font-size: 1rem; }
+.profile-heading .profile-kicker {
+    color: var(--profile-green);
+    font: 600 .75rem/1.4 ui-monospace, monospace;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+}
+.profile-pass { overflow: hidden; border: 1px solid var(--profile-line); border-radius: 16px; background: var(--profile-card); box-shadow: 0 4px 0 rgb(11 34 63 / 12%); }
+.profile-pass-heading, .profile-pass-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 12px 20px;
+    font: 600 .75rem/1.4 ui-monospace, monospace;
+    letter-spacing: .07em;
+}
+.profile-pass-heading { background: var(--profile-ink); color: white; text-transform: uppercase; overflow-wrap: anywhere; }
+.profile-pass--customer .profile-pass-heading { background: var(--profile-green); }
+.profile-pass-body { padding: 20px; }
+.profile-pass-identity { display: flex; align-items: center; gap: 16px; overflow-wrap: anywhere; }
+.profile-pass-identity h2 { font-size: 1.5rem; font-weight: 750; line-height: 1.15; letter-spacing: -.025em; }
+.profile-pass-identity p { margin-top: 5px; color: var(--profile-muted); }
+.profile-avatar { display: grid; place-items: center; flex: 0 0 54px; height: 54px; border-radius: 50%; background: var(--profile-ink); color: white; font-size: 1.25rem; font-weight: 700; }
+.profile-pass-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+    gap: 12px 18px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--profile-line);
+}
+.profile-pass-facts dt { color: var(--profile-muted); font: 600 .7rem/1.4 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .07em; }
+.profile-pass-facts dd { margin-top: 4px; font-weight: 650; overflow-wrap: anywhere; }
+.profile-pass-footer { border-top: 2px dashed var(--profile-line); background: var(--profile-paper); }
+.profile-pass-bars { width: 74px; height: 25px; background: repeating-linear-gradient(90deg, var(--profile-ink) 0 2px, transparent 2px 5px, var(--profile-ink) 5px 6px, transparent 6px 9px); }
+.profile-pass-linked { color: var(--profile-green); }
+.profile-workspace .card { min-width: 0; border-color: var(--profile-line); border-radius: 16px; background: var(--profile-card); color: var(--profile-ink); box-shadow: none; }
+.profile-workspace .card > header > span { display: none; }
+.profile-workspace .card > header h3 { color: var(--profile-ink); font-size: 1.375rem; font-weight: 750; }
+.profile-workspace .card > header p { color: var(--profile-muted); }
+.profile-workspace :is(input:not([type="checkbox"]):not([type="hidden"]), select, textarea) { min-width: 0; min-height: 46px; border-color: var(--profile-line); border-radius: 8px; background: var(--profile-card); color: var(--profile-ink); font-size: 1rem; box-shadow: none; }
+.profile-workspace :is(input, select, textarea, button, summary):focus-visible { outline: 2px solid #2359a2; outline-offset: 2px; }
+.profile-workspace button[type="submit"] { min-height: 44px; border-radius: 8px; }
+.profile-workspace .btn-primary { border-color: var(--profile-ink); background: var(--profile-ink); color: white; }
+.profile-workspace .profile-machines button[type="submit"] { border-color: var(--profile-green); background: var(--profile-green); color: white; }
+.profile-workspace .profile-machine-form { padding: 0; border: 0; background: transparent; }
+.profile-machine-empty { color: var(--profile-green); font: italic 600 1.3rem/1.2 Georgia, serif; }
+.profile-machine-details { border-top: 1px solid var(--profile-line); padding-top: 10px; }
+.profile-machine-details summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: 600; }
+.profile-account-access .card { border-style: dashed; }
+@media (max-width: 639px) {
+    .profile-workspace .card { padding: 18px; }
+    .profile-pass-heading, .profile-pass-footer, .profile-pass-body { padding-inline: 16px; }
+    .profile-workspace form > div:has(> button[type="submit"]) { flex-wrap: wrap; }
+    .profile-workspace button[type="submit"] { width: 100%; }
+}

@@ -287,8 +287,8 @@ new class extends Component
 
 <section class="space-y-6">
     <x-ui.card
-        title="Profile information"
-        subtitle="Update your name, email, hospital, and branch. New email addresses will need to be re-verified."
+        :title="(auth()->user()->isCustomer() || auth()->user()->isTsp()) ? 'Contact details' : 'Profile information'"
+        :subtitle="(auth()->user()->isCustomer() || auth()->user()->isTsp()) ? 'New email addresses need to be verified.' : 'Update your name, email, hospital, and branch. New email addresses will need to be re-verified.'"
         padding="p-6"
     >
         <x-slot:icon>
@@ -300,7 +300,7 @@ new class extends Component
         <form wire:submit="updateProfileInformation" class="space-y-5">
             <div>
                 <x-input-label for="name" :value="__('Name')" />
-                <x-text-input wire:model="name" id="name" name="name" type="text" class="mt-1 block w-full" required autofocus autocomplete="name" />
+                <x-text-input wire:model="name" id="name" name="name" type="text" class="mt-1 block w-full" required :autofocus="!(auth()->user()->isCustomer() || auth()->user()->isTsp())" autocomplete="name" />
                 <x-input-error class="mt-2" :messages="$errors->get('name')" />
             </div>
 
@@ -379,7 +379,7 @@ new class extends Component
             </div>
 
             <div class="flex items-center gap-4">
-                <x-primary-button>{{ __('Save') }}</x-primary-button>
+                <x-primary-button>{{ (auth()->user()->isCustomer() || auth()->user()->isTsp()) ? __('Save changes') : __('Save') }}</x-primary-button>
 
                 <x-action-message class="me-3" on="profile-updated">
                     {{ __('Saved.') }}
