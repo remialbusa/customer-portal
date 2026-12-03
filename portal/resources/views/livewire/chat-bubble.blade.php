@@ -308,7 +308,7 @@ new class extends Component
         type="button"
         @click="toggle()"
         :class="pulse ? 'animate-bounce' : ''"
-        class="workspace-chat-trigger"
+        class="ws-chat-fab"
         x-ref="trigger"
         aria-label="Open chat with support"
         aria-haspopup="dialog"
@@ -324,6 +324,8 @@ new class extends Component
         <svg x-show="open" x-cloak class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
         </svg>
+
+        <span>Chat with support</span>
 
         {{-- Unread badge --}}
         <span

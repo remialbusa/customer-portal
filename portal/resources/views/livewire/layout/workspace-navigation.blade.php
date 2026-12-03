@@ -67,8 +67,10 @@
                         <span>{{ $wsUser?->email }}</span>
                     </div>
                     @if ($wsCustomer)
-                        <a href="{{ $wsHome }}#my-tickets">My requests</a>
-                        <a href="{{ route('profile') }}#my-machines">My machines</a>
+                        <a href="{{ route('customer.requests') }}">My requests</a>
+                        <a href="{{ route('customer.equipment') }}">My machines</a>
+                    @else
+                        <a href="{{ route('tsp.reports') }}">Service reports</a>
                     @endif
                     <a href="{{ route('profile') }}">Profile</a>
                     <a href="{{ route('help') }}">Help &amp; support</a>

@@ -1,819 +1,370 @@
-{{-- =============================================================
-     TSP dashboard — same Figma language as the customer page
-     ("Customer portal - All-in-One" frame): welcome header,
-     5 stat cards, table panels with pills, right column.
-     Primary actions stay portal navy. All Livewire actions,
-     testids, and poll/realtime wiring are preserved.
-     ============================================================= --}}
-<div wire:poll.20s="pollRefresh" wire:poll.keep-alive
-     class="service-workspace service-workspace--queue"
-     x-on:close-transfer-modal.window="document.body.classList.remove('overflow-y-hidden')">
-    {{-- pollRefresh runs every 20s (paused while a claim is in
-         flight — see Dashboard::pollRefresh). keep-alive keeps
-         the timer running when the tab is backgrounded. --}}
+{{-- Technician queue — reference "Friendly" design. Wire actions and polling preserved. --}}
+<div wire:poll.20s.keep-alive="pollRefresh"
+     x-data="{ toasts: [] }"
+     @toast.window="toasts.push({ id: Date.now()+Math.random(), type: $event.detail.type, title: $event.detail.title, body: $event.detail.body }); setTimeout(()=>toasts.shift(),4000)">
     @php
+        $field = function (array $t, string $col): ?string {
+            $c = $t['item']['column_values'][$col] ?? [];
+            return $c['display_value'] ?? $c['text'] ?? $c['value'] ?? null;
+        };
+        $stageOf = function (?string $status): int {
+            $s = strtolower((string) $status);
+            if (str_contains($s, 'resolved') || str_contains($s, 'closed') || str_contains($s, 'done') || str_contains($s, 'complete')) return 3;
+            if (str_contains($s, 'progress') || str_contains($s, 'await') || str_contains($s, 'working')) return 2;
+            return 1;
+        };
+        $chipOf = function (?string $status): array {
+            $s = strtolower((string) $status);
+            if (str_contains($s, 'resolved') || str_contains($s, 'closed') || str_contains($s, 'done') || str_contains($s, 'complete')) return ['Completed', 'ws-chip--green'];
+            if (str_contains($s, 'progress') || str_contains($s, 'working')) return ['In progress', 'ws-chip--amber'];
+            if (str_contains($s, 'await')) return ['Waiting for parts', 'ws-chip--amber'];
+            return [$status ?: 'Open', 'ws-chip--blue'];
+        };
         $roleLabel = match(auth()->user()->role) {
             'fse' => 'Field service engineer',
             'its' => 'IT specialist',
             'manager' => 'Manager',
+            'admin' => 'Administrator',
             default => ucfirst((string) auth()->user()->role),
         };
-        // Figma pill language (server-side, mirrors the customer
-        // ticketFilter.statusPill bucket map).
-        $statusPill = function (string $statusText): array {
-            $s = strtolower($statusText);
-            if (str_contains($s, 'resolved') || str_contains($s, 'closed') || str_contains($s, 'done') || str_contains($s, 'complete'))
-                return ['bg' => 'bg-[#E3F7F3]', 'text' => 'text-[#17847A]'];
-            if (str_contains($s, 'progress'))
-                return ['bg' => 'bg-[#FEF3C7]', 'text' => 'text-[#B45309]'];
-            if (str_contains($s, 'awaiting'))
-                return ['bg' => 'bg-[#FDF2F8]', 'text' => 'text-[#C1447E]'];
-            if (str_contains($s, 'new') || str_contains($s, 'open'))
-                return ['bg' => 'bg-[#EBF2FD]', 'text' => 'text-[#3977E8]'];
-            return ['bg' => 'bg-base-200', 'text' => 'text-base-content/60'];
-        };
-        $priorityPill = function (?string $priority): ?array {
-            $s = strtolower(trim((string) $priority));
-            if ($s === '' || $s === '—' || $s === '-') return null;
-            if (str_contains($s, 'critical')) return ['bg' => 'bg-error/10', 'text' => 'text-error'];
-            if (str_contains($s, 'high'))     return ['bg' => 'bg-[#FFF4E5]', 'text' => 'text-[#B45309]'];
-            if (str_contains($s, 'medium'))   return ['bg' => 'bg-base-200', 'text' => 'text-base-content/60'];
-            if (str_contains($s, 'low'))      return ['bg' => 'bg-base-200/60', 'text' => 'text-base-content/50'];
-            return ['bg' => 'bg-base-200', 'text' => 'text-base-content/60'];
-        };
+        $firstName = explode(' ', trim((string) auth()->user()->name))[0] ?? '';
+        $greeting = now()->hour < 12 ? 'Good morning' : (now()->hour < 18 ? 'Good afternoon' : 'Good evening');
+        $mine = $this->filteredMyTickets;
+        $pendingTransfersByTicket = collect($myPendingTransfers)->keyBy('monday_ticket_id');
+        $available = $this->filteredAvailable;
+        $openMine = collect($mine)->first(fn ($t) => $stageOf($t['status_text'] ?? null) === 1);
+        $activeMine = collect($mine)->first(fn ($t) => $stageOf($t['status_text'] ?? null) < 3);
+        $next = $openMine ?? $activeMine ?? ($available[0] ?? null);
+        $nextIsMine = $next !== null && collect($mine)->contains(fn ($t) => (string) $t['id'] === (string) $next['id']);
+        $syncedCount = \App\Models\ServiceReport::where('user_id', auth()->id())
+            ->where('sync_state', \App\Enums\SyncState::Synced->value)
+            ->count();
+        $openCount = (int) $stats['open'];
+        $progressCount = (int) $stats['in_progress'];
+        $awaitingCount = (int) $stats['awaiting_parts'];
+        $stageLabels = ['Reported', 'On site', 'Report filed'];
+        $allOn = empty($filters['status']);
+        $openOn = in_array('open', $filters['status'] ?? [], true);
+        $progressOn = in_array('in_progress', $filters['status'] ?? [], true);
     @endphp
 
-    @php
-        $firstName = explode(' ', trim(auth()->user()->name))[0];
-        $hour = now()->hour;
-        $greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening');
-        $nextTicket = collect($this->filteredMyTickets)->first(fn ($ticket) => empty($ticket['status_text']) || !preg_match('/resolved|closed|done|complete/i', $ticket['status_text']));
-    @endphp
+    <div class="ws-sr" aria-live="polite">
+        <template x-for="t in toasts" :key="t.id"><p x-text="t.title + '. ' + t.body"></p></template>
+    </div>
+    <div style="position:fixed;top:16px;right:16px;z-index:130;display:grid;gap:8px;max-width:340px;">
+        <template x-for="t in toasts" :key="t.id">
+            <div class="ws-notice" :class="t.type === 'error' ? 'ws-notice--warn' : ''" style="margin:0;background:var(--card);">
+                <strong x-text="t.title"></strong>
+                <span class="ws-sm ws-mut" x-text="t.body" style="display:block;margin-top:2px;"></span>
+            </div>
+        </template>
+    </div>
+
     <section class="ws-hero">
         <div class="ws-hero-copy">
-            <span class="ws-eb">{{ $roleLabel }}@if(auth()->user()->region) &middot; {{ auth()->user()->region }}@endif</span>
-            <h1 class="ws-greeting">{{ $greeting }}, <em>{{ $firstName }}.</em></h1>
-            <p class="ws-hero-sub">Your queue has <strong>{{ $stats['open'] }}</strong> open and <strong>{{ $stats['in_progress'] }}</strong> in progress.</p>
+            <span class="ws-eb">{{ strtoupper($roleLabel) }}@if(auth()->user()->region) &middot; {{ auth()->user()->region }}@endif</span>
+            <h1>{{ $greeting }}, <em>{{ $firstName }}.</em></h1>
+            <p class="ws-hero-sub">
+                @if((int) $stats['total'] > 0)
+                    You have {{ (int) $stats['total'] }} ticket{{ (int) $stats['total'] === 1 ? '' : 's' }} today:
+                    <strong>{{ $openCount }}</strong> waiting for you to start
+                    and <strong>{{ $progressCount }}</strong> in progress.
+                @elseif(count($available) > 0)
+                    <strong>{{ count($available) }}</strong> ticket{{ count($available) === 1 ? '' : 's' }} are available in your region.
+                    Claim one to start working.
+                @else
+                    Your queue is clear. New tickets in your region will appear here.
+                @endif
+            </p>
         </div>
-        @if ($nextTicket)
+        @if($next)
             <div class="ws-cta-side">
                 <span class="ws-hand">Up next</span>
-                <svg width="44" height="58" viewBox="0 0 44 58" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3C38 12 6 30 22 49M12 41l10 10 10-11"/></svg>
-                <a class="ws-btn ws-btn--green workspace-hero-action" href="{{ route('tsp.tickets.show', $nextTicket['id']) }}">Open {{ $nextTicket['name'] ?: 'request' }} &rarr;</a>
+                <svg width="44" height="58" viewBox="0 0 44 58" fill="none" stroke="#2a6a3a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3C38 12 6 30 22 49"/><path d="M12 41l10 10 10-11"/>
+                </svg>
+                @if($nextIsMine)
+                    <a class="ws-btn ws-btn--green" href="{{ route('tsp.tickets.show', $next['id']) }}" style="min-height:56px;font-size:17px;padding:0 28px;">Open {{ $next['name'] }} &rarr;</a>
+                @else
+                    <button type="button" wire:click="showClaimModal('{{ $next['id'] }}')" class="ws-btn ws-btn--green" style="min-height:56px;font-size:17px;padding:0 28px;">Claim {{ $next['name'] }} &rarr;</button>
+                @endif
             </div>
         @endif
     </section>
 
-    <div class="ws-band">
-        <div class="max-w-6xl mx-auto sm:px-4 lg:px-6 space-y-7"
-             @toast.window="$wire.dispatch('toast-shown', { id: $event.detail.id })">
+    @if($flashStatus)
+        <div class="ws-wrap"><div class="ws-notice" role="status">{{ $flashStatus }}</div></div>
+    @endif
+    @if($regionWarning)
+        <div class="ws-wrap"><div class="ws-notice ws-notice--warn">{{ $regionWarning }}</div></div>
+    @endif
+    @if(empty(auth()->user()->monday_id))
+        <div class="ws-wrap"><div class="ws-notice ws-notice--warn">Your account is not linked to Monday yet. Tickets will not appear until an administrator sets your Monday ID.</div></div>
+    @endif
 
-            {{-- ── Toasts ── --}}
-            <div x-data="{ toasts: [] }"
-                 @toast.window="toasts.push({ id: Date.now() + Math.random(), type: $event.detail.type, title: $event.detail.title, body: $event.detail.body }); setTimeout(() => toasts.shift(), 3500);"
-                 class="fixed top-4 right-4 z-50 space-y-2 w-80 max-w-[90vw]">
-                <template x-for="t in toasts" :key="t.id">
-                    <div x-transition:enter="transition ease-out duration-200"
-                         x-transition:enter-start="opacity-0 translate-y-2"
-                         x-transition:enter-end="opacity-100 translate-y-0"
-                         x-transition:leave="transition ease-in duration-150"
-                         x-transition:leave-start="opacity-100"
-                         x-transition:leave-end="opacity-0"
-                         :class="t.type === 'success' ? 'bg-success/15 border-success/40 text-success-content' : 'bg-error/15 border-error/40 text-error-content'"
-                         class="rounded-xl border shadow-lg px-4 py-3 flex items-start gap-3 backdrop-blur-sm">
-                        <div :class="t.type === 'success' ? 'bg-success/20 text-success' : 'bg-error/20 text-error'"
-                             class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
-                            <svg x-show="t.type === 'success'" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                            <svg x-show="t.type !== 'success'" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="text-sm font-semibold" :class="t.type === 'success' ? 'text-success' : 'text-error'" x-text="t.title"></p>
-                            <p class="text-xs mt-0.5" :class="t.type === 'success' ? 'text-success-content/80' : 'text-error-content/80'" x-text="t.body"></p>
-                        </div>
-                    </div>
-                </template>
-            </div>
-
-            @if($flashStatus)
-                <x-ui.toast type="success" title="All set!">
-                    {{ $flashStatus }}
-                </x-ui.toast>
-            @endif
-
-            @if(empty(auth()->user()->monday_id))
-                <div role="alert" class="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 flex items-start gap-3">
-                    <span aria-hidden="true" class="w-7 h-7 rounded-lg bg-warning/20 text-warning flex items-center justify-center shrink-0">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg>
-                    </span>
-                    <div>
-                        <h3 class="text-sm font-semibold text-base-content">Account not yet linked to Monday</h3>
-                        <div class="text-xs mt-0.5 text-base-content/70">
-                            Your account is missing a <code class="px-1 py-0.5 rounded bg-warning/20 font-mono text-[11px]">monday_id</code>.
-                            Tickets won't show up until an admin sets it.
-                        </div>
-                    </div>
-                </div>
-            @endif
-
-            <div class="flex justify-end">
-                <button type="button"
-                        wire:click="refresh"
-                        wire:loading.attr="disabled"
-                        wire:target="refresh"
-                        class="btn btn-ghost btn-sm gap-1.5 h-11 px-4"
-                        title="Refresh from Monday">
-                    <svg wire:loading.remove wire:target="refresh" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    <svg wire:loading wire:target="refresh" class="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    Refresh
-                </button>
-            </div>
-
-            <dl class="workspace-queue-summary" aria-label="Your ticket counts">
-                @foreach ([
-                    'Total' => $stats['total'], 'Open' => $stats['open'],
-                    'In progress' => $stats['in_progress'], 'Awaiting parts' => $stats['awaiting_parts'],
-                    'Resolved' => $stats['resolved'],
-                ] as $label => $value)
-                    <div>
-                        <dt>{{ $label }}</dt>
-                        <dd>{{ $value }}</dd>
-                    </div>
-                @endforeach
-            </dl>
-
-            {{-- ── Incoming transfer requests (conditional) ── --}}
-            @if(!empty($incomingTransfers))
-                <section class="rounded-2xl bg-base-100 border border-base-300/70 shadow-sm p-6">
-                    <div class="flex items-center gap-2.5">
-                        <span aria-hidden="true" class="w-7 h-7 rounded-lg bg-accent/10 text-accent flex items-center justify-center shrink-0">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-                        </span>
+    <section class="ws-band" aria-labelledby="my-tickets-heading">
+        <div class="ws-wrap">
+            @if(!empty($available))
+                <section class="pool" aria-labelledby="available-heading">
+                    <div class="ws-regional-head">
                         <div>
-                            <h3 class="text-[15px] font-semibold text-base-content">Incoming transfer requests</h3>
-                            <p class="text-xs text-base-content/50">Confirm to take over the assignment</p>
+                            <span class="ws-eb">Regional pool</span>
+                            <h2 id="available-heading">Available tickets</h2>
+                            <span class="ws-hand">Up for grabs!</span>
                         </div>
+                        <span class="chip ok" style="font-size:14px;flex:none"><i></i>{{ count($available) }} waiting</span>
                     </div>
-                    <ul role="list" class="divide-y divide-base-300/70 mt-2">
-                        @foreach($incomingTransfers as $tr)
-                            <li wire:key="transfer-{{ $tr['id'] }}" class="py-3.5">
-                                <div class="flex items-center gap-3">
-                                    <div class="flex-1 min-w-0">
-                                        <div class="flex items-center gap-2 mb-1 flex-wrap">
-                                            <span class="text-[11px] font-mono text-base-content/50">#{{ $tr['monday_ticket_id'] }}</span>
-                                            <span class="inline-block rounded-md px-2 py-[3px] text-[11px] font-semibold bg-[#FDF2F8] text-[#C1447E]">
-                                                Awaiting your confirmation
-                                            </span>
-                                        </div>
-                                        <p class="text-sm font-semibold text-base-content truncate">{{ $tr['ticket_label'] }}</p>
-                                        <p class="text-[11px] text-base-content/60 mt-0.5">
-                                            {{ $tr['from_name'] }}<span class="text-base-content/40">@if(!empty($tr['from_region'])) · {{ $tr['from_region'] }} @endif</span>
-                                            <span class="text-base-content/40">· {{ $tr['created_at'] }}</span>
-                                        </p>
-                                    </div>
-                                    <div class="flex items-center gap-1.5 shrink-0">
-                                        <button type="button"
-                                                wire:click="acceptTransfer({{ $tr['id'] }})"
-                                                wire:loading.attr="disabled"
-                                                wire:target="acceptTransfer({{ $tr['id'] }})"
-                                                wire:confirm="Accept transfer of ticket #{{ $tr['monday_ticket_id'] }}? It will be reassigned to you on Monday.com — the current TSP will no longer hold it."
-                                                class="btn btn-sm btn-primary gap-1">
-                                            <span wire:loading.remove wire:target="acceptTransfer({{ $tr['id'] }})">Accept</span>
-                                            <span wire:loading wire:target="acceptTransfer({{ $tr['id'] }})" class="loading loading-spinner loading-xs"></span>
-                                        </button>
-                                        <button type="button"
-                                                wire:click="declineTransfer({{ $tr['id'] }})"
-                                                wire:confirm="Decline this transfer request? The ticket stays with the current TSP."
-                                                class="btn btn-sm btn-ghost text-base-content/70 hover:bg-base-200">
-                                            Decline
-                                        </button>
-                                    </div>
-                                </div>
-                            </li>
-                        @endforeach
-                    </ul>
+                    @foreach($available as $t)
+                        <article class="tixh" wire:key="available-{{ $t['id'] }}">
+                            <div class="id">
+                                <span>{{ $t['name'] }}</span>
+                                <small>Regional pool</small>
+                            </div>
+                            <div class="bd">
+                                <h3 style="font-size:20px">{{ $t['subject_text'] ?: $t['name'] }}</h3>
+                                <div class="mut sm" style="margin-top:4px">{{ $t['account_name'] ?: 'Account to confirm' }} &middot; {{ trim(($field($t, 'text_mm5apcrc') ?? '').' '.($field($t, 'text_mm5am2kf') ?? '')) ?: 'Equipment to confirm' }}</div>
+                            </div>
+                            <div class="ac">
+                                <button type="button" class="btn g r" data-claim-open="{{ $t['id'] }}" wire:click="showClaimModal('{{ $t['id'] }}')" wire:loading.attr="disabled" style="min-width:120px">Claim</button>
+                            </div>
+                        </article>
+                    @endforeach
                 </section>
             @endif
 
-            {{-- ── Filters toolbar (Figra filter-bar language) ── --}}
-            <div class="flex flex-wrap items-center gap-2.5">
-                <div class="relative flex-1 min-w-[160px] max-w-xs">
-                    <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-base-content/40 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                    <input type="search" wire:model.live.debounce.250ms="filters.query" placeholder="Search tickets…"
-                           class="input input-bordered input-sm w-full pl-8 h-9 text-[13px] bg-base-100">
+            <div class="ws-section-head">
+                <h2 id="my-tickets-heading">My tickets</h2>
+                <div class="ws-filters" role="group" aria-label="Filter tickets">
+                    <button type="button" class="ws-filter {{ $allOn ? 'is-on' : '' }}" wire:click="resetFilters">All {{ (int) $stats['total'] }}</button>
+                    <button type="button" class="ws-filter {{ $openOn ? 'is-on' : '' }}" wire:click="toggleStatusFilter('open')">Open {{ $openCount }}</button>
+                    <button type="button" class="ws-filter {{ $progressOn ? 'is-on' : '' }}" wire:click="toggleStatusFilter('in_progress')">In progress {{ $progressCount }}</button>
                 </div>
-
-                <div class="dropdown dropdown-end">
-                    <button class="btn btn-sm h-9 px-3 gap-1.5 bg-base-100 border-base-300 font-medium text-xs" tabindex="0">
-                        <span>Status</span>
-                        @if(!empty($filters['status']))
-                            <span class="badge badge-xs badge-primary">+{{ count($filters['status']) }}</span>
-                        @endif
-                        <svg class="w-3 h-3 text-base-content/50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-                    </button>
-                    <ul class="dropdown-content menu menu-xs p-1.5 shadow-lg bg-base-100 rounded-box w-40 z-20 border border-base-300/60">
-                        <li><button type="button" wire:click="toggleStatusFilter('open')" class="w-full text-left">Open</button></li>
-                        <li><button type="button" wire:click="toggleStatusFilter('in_progress')" class="w-full text-left">In progress</button></li>
-                        <li><button type="button" wire:click="toggleStatusFilter('awaiting')" class="w-full text-left">Awaiting</button></li>
-                        <li><button type="button" wire:click="toggleStatusFilter('resolved')" class="w-full text-left">Resolved</button></li>
-                    </ul>
-                </div>
-
-                <div class="join">
-                    <button type="button"
-                            wire:click="$set('filters.sort', 'newest')"
-                            @class(['btn btn-xs join-item h-9', 'btn-active' => $filters['sort'] === 'newest'])
-                            title="Newest first">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/></svg>
-                    </button>
-                    <button type="button"
-                            wire:click="$set('filters.sort', 'oldest')"
-                            @class(['btn btn-xs join-item h-9', 'btn-active' => $filters['sort'] === 'oldest'])
-                            title="Oldest first">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h9m4-4v12m0 0l-4-4m4 4l4-4"/></svg>
-                    </button>
-                </div>
-
-                <button wire:click="resetFilters"
-                        @disabled(empty($filters['query']) && empty($filters['status']))
-                        class="btn btn-xs btn-ghost text-base-content/50 gap-1 h-9">
-                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                    Clear
-                </button>
             </div>
 
-            @if(!empty($filters['status']) || !empty($filters['query']))
-                <div class="flex flex-wrap items-center gap-1.5">
-                    @if(!empty($filters['query']))
-                        <span class="badge badge-sm badge-ghost gap-1">
-                            “{{ $filters['query'] }}”
-                            <button wire:click="$set('filters.query', '')" class="hover:text-base-content/70">&times;</button>
-                        </span>
-                    @endif
-                    @foreach($filters['status'] as $s)
+            @if(!empty($incomingTransfers))
+                <div class="ws-card ws-card--pad" style="margin-bottom:20px;">
+                    <span class="ws-eb">Transfer requests</span>
+                    <h3 style="font-size:20px;margin:6px 0 10px;">Confirm to take over the assignment</h3>
+                    <div class="ws-list">
+                        @foreach($incomingTransfers as $tr)
+                            <div class="ws-row" wire:key="transfer-{{ $tr['id'] }}">
+                                <span class="ws-row-main">
+                                    <span class="ws-row-title">#{{ $tr['monday_ticket_id'] }} &middot; {{ $tr['ticket_label'] }}</span>
+                                    <span class="ws-row-meta">From {{ $tr['from_name'] }} &middot; {{ $tr['created_at'] }}</span>
+                                </span>
+                                <span style="display:flex;gap:8px;flex-wrap:wrap;">
+                                    <button type="button" class="ws-btn ws-btn--sm" wire:click="acceptTransfer({{ $tr['id'] }})" wire:confirm="Accept transfer of ticket #{{ $tr['monday_ticket_id'] }}? It will be reassigned to you on Monday.com.">Accept</button>
+                                    <button type="button" class="ws-btn ws-btn--plain ws-btn--sm" wire:click="declineTransfer({{ $tr['id'] }})" wire:confirm="Decline this transfer request? The ticket stays with the current TSP.">Decline</button>
+                                </span>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+
+            @if(empty($mine))
+                <div class="ws-empty">
+                    <p class="ws-hand" style="font-size:24px;">No tickets claimed yet.</p>
+                    <p class="ws-mut ws-sm" style="margin-top:6px;">Pick one up from the available pool below, or wait for new tickets in your region.</p>
+                </div>
+            @else
+                <div class="ws-tsp-ticket-grid">
+                    @foreach($mine as $t)
                         @php
-                            $badgeClass = match($s) {
-                                'open' => 'badge-info',
-                                'in_progress' => 'badge-warning',
-                                'awaiting' => 'badge-accent',
-                                default => 'badge-success',
+                            $stage = $stageOf($t['status_text'] ?? null);
+                            [$chipLabel, $chipClass] = $chipOf($t['status_text'] ?? null);
+                            $equipment = trim(($field($t, 'text_mm5apcrc') ?? '').' '.($field($t, 'text_mm5am2kf') ?? ''));
+                            $account = $field($t, 'lookup_mm4f1f6y') ?? $t['account_name'] ?? null;
+                            $priority = $t['priority_text'] ?? null;
+                            if (! $priority) {
+                                $requestTypeText = $t['request_type_text'] ?? null;
+                                $priority = $requestTypeText === 'Repair (Urgent)'
+                                    ? 'Urgent'
+                                    : ($requestTypeText === 'Request (Non-urgent)' ? 'Normal' : null);
+                            }
+                            $reported = $t['created_at'] ?? $t['item']['created_at'] ?? null;
+                            $updated = $t['updated_at'] ?? null;
+                            $headColor = $stage === 3 ? '#1f6a35' : ($stage === 1 ? '#1d4f8f' : '#0b2240');
+                            $refChip = match ($chipClass) {
+                                'ws-chip--green' => 'ok',
+                                'ws-chip--amber' => 'am',
+                                'ws-chip--blue' => 'bl',
+                                default => '',
                             };
                         @endphp
-                        <button wire:click="toggleStatusFilter('{{ $s }}')"
-                                class="badge badge-sm {{ $badgeClass }} gap-1 cursor-pointer hover:opacity-70 transition">
-                            <span>{{ str_replace('_', ' ', $s) }}</span>
-                            <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                        </button>
+                        <article class="tix" style="--b:{{ $headColor }}" wire:key="mine-{{ $t['id'] }}">
+                            <div class="tx-h">
+                                <span>{{ $t['name'] }}</span>
+                                <span>Service ticket</span>
+                            </div>
+                            <div class="tx-b">
+                                <span class="chip {{ $refChip }}"><i></i>{{ $chipLabel }}</span>
+                                <h3><a href="{{ route('tsp.tickets.show', $t['id']) }}">{{ $t['subject_text'] ?: $t['name'] }}</a></h3>
+                                <div class="mut sm">{{ $equipment !== '' ? $equipment : 'Equipment to confirm' }}</div>
+                                <div class="tx-f">
+                                    <div><span class="l">Reported</span><b>{{ $reported ? \Illuminate\Support\Carbon::parse($reported)->format('M j') : '—' }}</b></div>
+                                    <div><span class="l">Customer</span><b>{{ $account ?: 'Account to confirm' }}</b></div>
+                                    <div><span class="l">Priority</span><b>{{ $priority ?: '—' }}</b></div>
+                                </div>
+                                <div class="jr" role="img" aria-label="Step {{ $stage }} of 3">
+                                    <i class="{{ $stage === 1 ? 'n' : 'd' }}"></i>
+                                    <u class="{{ $stage >= 2 ? 'd' : '' }}"></u>
+                                    <i class="{{ $stage === 2 ? 'n' : ($stage > 2 ? 'd' : '') }}"></i>
+                                    <u class="{{ $stage >= 3 ? 'd' : '' }}"></u>
+                                    <i class="{{ $stage >= 3 ? 'd' : '' }}"></i>
+                                </div>
+                                <div class="jl">
+                                    @foreach($stageLabels as $label)<span>{{ $label }}</span>@endforeach
+                                </div>
+                            </div>
+                            <div class="tx-p"></div>
+                            <div class="tx-s">
+                                <p>{{ $t['status_text'] ?: 'Awaiting a status from Monday' }}@if($updated) &middot; updated {{ \Illuminate\Support\Carbon::parse($updated)->diffForHumans() }}@endif</p>
+                                <div class="tx-bc">
+                                    <div>
+                                        <svg width="63" height="34" viewBox="0 0 63 34" fill="#0b2240" aria-hidden="true">
+                                            <rect x="0" y="0" width="3" height="34"></rect><rect x="9" y="0" width="1" height="34"></rect>
+                                            <rect x="15" y="0" width="1" height="34"></rect><rect x="21" y="0" width="3" height="34"></rect>
+                                            <rect x="30" y="0" width="1" height="34"></rect><rect x="36" y="0" width="1" height="34"></rect>
+                                            <rect x="42" y="0" width="3" height="34"></rect><rect x="51" y="0" width="1" height="34"></rect>
+                                            <rect x="57" y="0" width="1" height="34"></rect>
+                                        </svg>
+                                        <small>{{ str_pad((string) $t['id'], 5, '0', STR_PAD_LEFT) }}</small>
+                                    </div>
+                                </div>
+                                <div style="display:flex;gap:10px;margin-top:14px">
+                                    <a class="btn r" href="{{ route('tsp.tickets.show', $t['id']) }}" style="flex:1">Open ticket</a>
+                                    @if($pendingTransfer = $pendingTransfersByTicket->get($t['id']))
+                                        <button type="button" class="btn o r" wire:click="cancelPendingTransfer({{ $pendingTransfer['id'] }})" wire:confirm="Cancel this pending transfer?">Cancel transfer</button>
+                                    @else
+                                    <button type="button" class="btn o r" wire:click="openTransfer('{{ $t['id'] }}')">Transfer</button>
+                                    @endif
+                                </div>
+                            </div>
+                        </article>
                     @endforeach
                 </div>
             @endif
 
-            {{-- ── Region warning ── --}}
-            @if($regionWarning)
-                <div class="rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 flex items-start gap-3"
-                     role="alert"
-                     data-testid="region-warning">
-                    <span aria-hidden="true" class="w-7 h-7 rounded-lg bg-warning/20 text-warning flex items-center justify-center shrink-0">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg>
-                    </span>
-                    <div class="min-w-0">
-                        <p class="text-sm font-semibold text-warning-content">No region set on your account</p>
-                        <p class="text-xs mt-0.5 text-base-content/70">{{ $regionWarning }}</p>
+            @if((int) $stats['error_count'] > 0)
+                <div class="ws-panel ws-panel--alert" style="margin-top:24px;align-items:flex-start;">
+                    <div>
+                        <strong>{{ (int) $stats['error_count'] }} service report{{ (int) $stats['error_count'] === 1 ? '' : 's' }} need attention.</strong>
+                        <p>{{ $errorReports[0]['error'] ?? 'A queued report could not reach Monday.' }}</p>
+                        @foreach($errorReports as $report)
+                            <div class="ws-actions" wire:key="report-error-{{ $report['id'] }}">
+                                <span>TSR #{{ $report['id'] }}</span>
+                                <button type="button" class="ws-btn ws-btn--plain ws-btn--sm" wire:click="retrySync({{ $report['id'] }})">Retry</button>
+                                <button type="button" class="ws-btn ws-btn--plain ws-btn--sm" wire:click="discardReport({{ $report['id'] }})" wire:confirm="Discard this report from the sync queue?">Discard</button>
+                            </div>
+                        @endforeach
+                    </div>
+                    <button type="button" class="ws-btn ws-btn--sm" wire:click="retryAll">Retry sync</button>
+                </div>
+            @elseif((int) $stats['pending_count'] > 0)
+                <div class="ws-panel ws-panel--sync" style="margin-top:24px;">
+                    <div class="ws-sync-check">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                        <div>
+                            <strong>{{ (int) $stats['pending_count'] }} report{{ (int) $stats['pending_count'] === 1 ? ' is' : 's are' }} queued.</strong>
+                            <p>Saved on this device. Syncing resumes automatically.</p>
+                        </div>
+                    </div>
+                    <button type="button" class="ws-btn ws-btn--plain ws-btn--sm" wire:click="retryAll">Sync now</button>
+                </div>
+            @else
+                <div class="ws-panel ws-panel--sync" style="margin-top:24px;">
+                    <div class="ws-sync-check">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+                        <div>
+                            <strong>{{ $syncedCount > 0 ? 'All synced' : 'Sync queue clear' }}</strong>
+                            <p>{{ $syncedCount > 0 ? 'Every service report is synced.' : 'No service reports are waiting to sync.' }}</p>
+                        </div>
                     </div>
                 </div>
             @endif
 
-            <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
-                <div class="xl:col-span-2 space-y-5 min-w-0">
+            @include('livewire.tsp.production-queue-controls')
 
-                    {{-- ── Available tickets in your region ── --}}
-                    @if(!empty($availableTickets))
-                        <section class="workspace-card workspace-available p-4 sm:p-6" aria-labelledby="available-tickets-heading">
-                            <h3 id="available-tickets-heading" class="workspace-panel-title">Available tickets in your region</h3>
-                            <p class="text-xs text-base-content/50 mt-0.5">Click Claim to review details before accepting a ticket into your queue.</p>
-
-                            @if(empty($this->filteredAvailable))
-                                <div class="pt-2">
-                                    <x-ui.empty-state
-                                        icon="🔍"
-                                        title="No matching tickets"
-                                        body="Try adjusting your search or filters."
-                                    />
-                                </div>
-                            @else
-                                <ul role="list" class="workspace-queue-list">
-                                    @foreach($this->filteredAvailable as $t)
-                                        @php
-                                            $aPill = $statusPill((string) ($t['status_text'] ?? ''));
-                                            $aPrio = $priorityPill($t['priority_text'] ?? null);
-                                            $aBrand = $t['item']['column_values']['text_mm5apcrc']['text'] ?? null;
-                                            $aModel = $t['item']['column_values']['text_mm5am2kf']['text'] ?? null;
-                                            $aAccount = $t['account_name'] ?? null;
-                                        @endphp
-                                        <li wire:key="available-{{ $t['id'] }}">
-                                            <div class="workspace-queue-row">
-                                                <span class="text-[13px] font-semibold text-primary">{{ $t['name'] ?: ('#' . $t['id']) }}</span>
-                                                <span class="min-w-0">
-                                                    <span class="block text-[13px] text-base-content truncate">{{ $t['subject_text'] ?: $t['name'] }}</span>
-                                                    <span class="flex flex-wrap items-center gap-x-2 text-[11px] text-base-content/50 mt-0.5">
-                                                        @if(!empty($t['customer_region']))
-                                                            <span class="badge badge-outline badge-sm text-[10px]">{{ $t['customer_region'] }}</span>
-                                                        @endif
-                                                        @if($aAccount)<span class="truncate">{{ $aAccount }}</span>@endif
-                                                        @if($aBrand || $aModel)<span class="truncate">{{ trim(($aBrand ?? '') . ' ' . (($aBrand && $aModel) ? '· ' : '') . ($aModel ?? '')) }}</span>@endif
-                                                    </span>
-                                                </span>
-                                                <span>
-                                                    <span class="inline-block rounded-md px-2 py-[3px] text-[11px] font-semibold {{ $aPill['bg'] }} {{ $aPill['text'] }}">
-                                                        {{ $t['status_text'] ?? '—' }}
-                                                    </span>
-                                                </span>
-                                                <span class="text-right">
-                                                    <button type="button"
-                                                            wire:click="showClaimModal('{{ $t['id'] }}')"
-                                                            class="btn btn-sm btn-primary gap-1 h-8 px-3.5 text-xs">
-                                                        Claim
-                                                    </button>
-                                                    <noscript>
-                                                        <form method="POST" action="{{ route('tsp.tickets.claim', $t['id']) }}" class="ml-1">
-                                                            @csrf
-                                                            <button type="submit" class="btn btn-sm btn-primary">Claim</button>
-                                                        </form>
-                                                    </noscript>
-                                                </span>
-                                            </div>
-                                        </li>
-                                    @endforeach
-                                </ul>
-                            @endif
-                        </section>
-                    @endif
-
-                    {{-- ── My tickets ── --}}
-                    <section class="workspace-card p-4 sm:p-6" aria-labelledby="my-tickets-heading">
-                        <h3 id="my-tickets-heading" class="workspace-panel-title">My tickets</h3>
-                        <p class="text-xs text-base-content/50 mt-0.5">From Monday.com · cached 30s</p>
-
-                        @php $hasMyTickets = !empty($myTickets); @endphp
-                        @if(!$hasMyTickets)
-                            <div class="pt-2">
-                                <x-ui.empty-state
-                                    icon="📋"
-                                    title="No tickets claimed yet"
-                                    body="Check the available tickets pool above to claim one, or wait for new tickets to come in from your region."
-                                />
-                            </div>
-                        @elseif($hasMyTickets && empty($this->filteredMyTickets))
-                            <div class="pt-2">
-                                <x-ui.empty-state
-                                    icon="🔍"
-                                    title="No matching tickets"
-                                    body="Try adjusting your search or filters."
-                                />
-                            </div>
-                        @else
-                            @php
-                                $pendingTransferByTicket = [];
-                                foreach ($myPendingTransfers as $pt) {
-                                    $pendingTransferByTicket[$pt['monday_ticket_id']] = $pt;
-                                }
-                            @endphp
-                            <ul role="list" class="workspace-queue-list">
-                                @foreach($this->filteredMyTickets as $t)
-                                    @php
-                                        $mPill = $statusPill((string) ($t['status_text'] ?? ''));
-                                        $mBrand = $t['item']['column_values']['text_mm5apcrc']['text'] ?? null;
-                                        $mModel = $t['item']['column_values']['text_mm5am2kf']['text'] ?? null;
-                                        $mAccount = $t['account_name'] ?? null;
-                                        $currentId = (string) (auth()->user()->monday_id ?? '');
-                                        $tspIds = array_map('strval', $t['tsp_person_ids'] ?? []);
-                                        $otherTsps = array_values(array_filter(
-                                            $tspIds,
-                                            static fn ($id) => $id !== '' && $id !== $currentId,
-                                        ));
-                                        $assignedNames = array_values(array_filter(
-                                            array_map(
-                                                static fn ($id) => $this->tspNameMap[$id] ?? null,
-                                                $otherTsps,
-                                            ),
-                                        ));
-                                        $statusLower = strtolower((string) ($t['status_text'] ?? ''));
-                                        $isResolved = str_contains($statusLower, 'resolved')
-                                            || str_contains($statusLower, 'closed')
-                                            || str_contains($statusLower, 'done')
-                                            || str_contains($statusLower, 'complete');
-                                    @endphp
-                                    <li wire:key="mine-{{ $t['id'] }}">
-                                        <div class="workspace-queue-row">
-                                            <a href="{{ route('tsp.tickets.show', $t['id']) }}"
-                                               class="workspace-ticket-reference">
-                                                {{ $t['name'] ?: ('#' . $t['id']) }}
-                                            </a>
-                                            <span class="min-w-0">
-                                                <a href="{{ route('tsp.tickets.show', $t['id']) }}"
-                                                   class="block text-[13px] text-base-content truncate hover:text-primary transition">
-                                                    {{ $t['subject_text'] ?: $t['name'] }}
-                                                </a>
-                                                <span class="flex flex-wrap items-center gap-x-2 text-[11px] text-base-content/50 mt-0.5">
-                                                    @if($mAccount)<span class="truncate">{{ $mAccount }}</span>@endif
-                                                    @if($mBrand || $mModel)<span class="truncate">{{ trim(($mBrand ?? '') . ' ' . (($mBrand && $mModel) ? '· ' : '') . ($mModel ?? '')) }}</span>@endif
-                                                    @if(!empty($assignedNames))<span class="truncate">· {{ implode(', ', $assignedNames) }}</span>@endif
-                                                    @if(isset($pendingTransferByTicket[$t['id']]))
-                                                        <span class="text-accent">Transfer pending → {{ $pendingTransferByTicket[$t['id']]['to_name'] }}</span>
-                                                    @endif
-                                                    @if(!empty($t['updates_count']))
-                                                        <span>{{ $t['updates_count'] }} update{{ $t['updates_count'] === 1 ? '' : 's' }}</span>
-                                                    @endif
-                                                </span>
-                                            </span>
-                                            <span>
-                                                <span class="inline-block rounded-md px-2 py-[3px] text-[11px] font-semibold {{ $mPill['bg'] }} {{ $mPill['text'] }}">
-                                                    {{ $t['status_text'] ?? '—' }}
-                                                </span>
-                                            </span>
-                                            <span class="flex items-center justify-end gap-1.5">
-                                                @if(isset($pendingTransferByTicket[$t['id']]))
-                                                    <button type="button"
-                                                            wire:click="cancelPendingTransfer({{ $pendingTransferByTicket[$t['id']]['id'] }})"
-                                                            wire:confirm="Cancel the transfer request for ticket #{{ $t['id'] }}? It stays assigned to you."
-                                                            class="btn btn-xs btn-ghost text-accent hover:bg-base-200">
-                                                        Cancel request
-                                                    </button>
-                                                @elseif(!$isResolved && empty($otherTsps))
-                                                    <button type="button"
-                                                            wire:click="openTransfer('{{ $t['id'] }}')"
-                                                            wire:loading.attr="disabled"
-                                                            wire:target="openTransfer('{{ $t['id'] }}')"
-                                                            class="btn btn-xs btn-ghost text-base-content/60 hover:text-primary hover:bg-base-200 gap-1"
-                                                            title="Transfer this ticket to another TSP">
-                                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-                                                        <span>Transfer</span>
-                                                    </button>
-                                                @endif
-                                                <a href="{{ route('tsp.tickets.show', $t['id']) }}"
-                                                   class="text-base-content/40 hover:text-primary transition p-1"
-                                                   title="Open ticket #{{ $t['id'] }}">
-                                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-                                                    </svg>
-                                                </a>
-                                            </span>
-                                        </div>
-                                    </li>
-                                @endforeach
-                            </ul>
-                        @endif
-                    </section>
-                </div>
-
-                {{-- ── Right column: sync status ── --}}
-                <div class="space-y-5">
-                    <section class="rounded-2xl bg-base-100 border border-base-300/70 shadow-sm p-5">
-                        <h3 class="text-[15px] font-semibold text-base-content">Sync status</h3>
-                        <p class="text-xs text-base-content/50 mt-0.5">Service reports mirroring to Monday.com</p>
-
-                        @if($stats['pending_count'] > 0)
-                            <div class="flex items-center gap-3 mt-3 px-3.5 py-3 rounded-xl bg-warning/10 border border-warning/30"
-                                 data-testid="sync-queued-banner">
-                                <div class="w-9 h-9 rounded-full bg-warning/20 text-warning flex items-center justify-center shrink-0">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                                </div>
-                                <div class="min-w-0">
-                                    <p class="text-sm font-semibold text-base-content">
-                                        {{ $stats['pending_count'] }} queued
-                                    </p>
-                                    <p class="text-[11px] text-base-content/70">Going through automatically.</p>
-                                </div>
-                            </div>
-                        @endif
-
-                        @if($stats['error_count'] > 0)
-                            <div class="mt-3 px-3.5 py-3 rounded-xl bg-error/10 border border-error/30"
-                                 data-testid="sync-needs-attention-banner">
-                                <div class="flex items-center gap-3">
-                                    <div class="w-9 h-9 rounded-full bg-error/20 text-error flex items-center justify-center shrink-0">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg>
-                                    </div>
-                                    <div class="flex-1 min-w-0">
-                                        <p class="text-sm font-semibold text-base-content">
-                                            {{ $stats['error_count'] }} need{{ $stats['error_count'] === 1 ? 's' : '' }} attention
-                                        </p>
-                                        <p class="text-[11px] text-base-content/70">Retry, or discard if the ticket is gone.</p>
-                                    </div>
-                                    <button type="button"
-                                            wire:click="retryAll"
-                                            wire:loading.attr="disabled"
-                                            wire:target="retryAll"
-                                            class="btn btn-xs btn-ghost text-error hover:bg-error/20 shrink-0">
-                                        <span wire:loading.remove wire:target="retryAll">Retry all</span>
-                                        <span wire:loading wire:target="retryAll" class="loading loading-spinner loading-xs"></span>
-                                    </button>
-                                </div>
-
-                                @if(!empty($errorReports))
-                                    <ul class="mt-3 space-y-2">
-                                        @foreach($errorReports as $r)
-                                            <li class="px-3 py-2.5 rounded-lg bg-base-100 border border-base-300/60"
-                                                data-testid="error-row-{{ $r['id'] }}">
-                                                <div class="flex items-center gap-2 flex-wrap text-[11px]">
-                                                    @if(!empty($r['ticket']))
-                                                        <span class="font-mono text-base-content/60">Ticket #{{ $r['ticket'] }}</span>
-                                                    @endif
-                                                    <span class="text-base-content/50">TSR #{{ $r['id'] }}</span>
-                                                    @if(!empty($r['created_at']))
-                                                        <span class="text-base-content/40">{{ \Carbon\Carbon::parse($r['created_at'])->diffForHumans() }}</span>
-                                                    @endif
-                                                </div>
-                                                @if(!empty($r['error']))
-                                                    <p class="text-[11px] text-error/90 mt-1 break-words leading-snug" title="{{ $r['error'] }}">
-                                                        {{ \Illuminate\Support\Str::limit($r['error'], 160) }}
-                                                    </p>
-                                                @endif
-                                                <div class="flex items-center gap-1.5 mt-1.5">
-                                                    <button type="button"
-                                                            wire:click="retrySync({{ $r['id'] }})"
-                                                            wire:loading.attr="disabled"
-                                                            wire:target="retrySync({{ $r['id'] }})"
-                                                            class="btn btn-xs btn-ghost text-base-content/70 hover:bg-base-200">
-                                                        <span wire:loading.remove wire:target="retrySync({{ $r['id'] }})">Retry</span>
-                                                        <span wire:loading wire:target="retrySync({{ $r['id'] }})" class="loading loading-spinner loading-xs"></span>
-                                                    </button>
-                                                    <button type="button"
-                                                            wire:click="discardReport({{ $r['id'] }})"
-                                                            wire:confirm="Discard TSR #{{ $r['id'] }}? The row stays in the database for audit but will be removed from this list and the drainer."
-                                                            class="btn btn-xs btn-ghost text-base-content/50 hover:bg-base-200">
-                                                        Discard
-                                                    </button>
-                                                </div>
-                                            </li>
-                                        @endforeach
-                                    </ul>
-                                    @if($stats['error_count'] > count($errorReports))
-                                        <p class="text-[11px] text-base-content/50 mt-2">
-                                            Showing the {{ count($errorReports) }} most recent. {{ $stats['error_count'] - count($errorReports) }} more — use Retry all to clear.
-                                        </p>
-                                    @endif
-                                @endif
-                            </div>
-                        @endif
-
-                        @if($stats['pending_count'] === 0 && $stats['error_count'] === 0)
-                            <div class="flex items-center gap-3 mt-3 px-3.5 py-3 rounded-xl bg-success/10 border border-success/30">
-                                <div class="w-9 h-9 rounded-full bg-success/20 text-success flex items-center justify-center shrink-0">
-                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                                </div>
-                                <div class="min-w-0">
-                                    <p class="text-sm font-semibold text-base-content">All synced</p>
-                                    <p class="text-[11px] text-base-content/70">Every report is on Monday.com.</p>
-                                </div>
-                            </div>
-                        @endif
-                    </section>
-                </div>
+            <div style="margin-top:18px;display:flex;justify-content:flex-end;">
+                <button type="button" class="ws-btn ws-btn--plain ws-btn--sm" wire:click="refresh" wire:loading.attr="disabled">Refresh queue</button>
             </div>
         </div>
-    </div>
+    </section>
 
-    {{-- ───── Claim confirmation modal (base tokens, Figma radius) ───── --}}
     @if($claimingTicket)
         @php
-            $ctBrand = $claimingTicket['item']['column_values']['text_mm5apcrc']['text'] ?? null;
-            $ctModel = $claimingTicket['item']['column_values']['text_mm5am2kf']['text'] ?? null;
-            $ctDesc  = $claimingTicket['item']['column_values']['long_text7']['text'] ?? null;
+            $claimMachine = trim(($field($claimingTicket, 'text_mm5apcrc') ?? '').' '.($field($claimingTicket, 'text_mm5am2kf') ?? ''));
+            $claimDescription = $field($claimingTicket, 'long_text7');
         @endphp
-        <div class="fixed inset-0 z-50 overflow-y-auto"
-             x-data
-             x-init="document.body.classList.add('overflow-y-hidden')"
-             x-on:keydown.escape.window="$wire.cancelClaim(); document.body.classList.remove('overflow-y-hidden')"
-             x-on:close-claim-modal.window="document.body.classList.remove('overflow-y-hidden')">
-            <div class="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
-                 wire:click="cancelClaim"
-                 x-on:click="document.body.classList.remove('overflow-y-hidden')"></div>
-
-            <div class="min-h-full flex items-center justify-center p-4">
-                <div class="relative bg-base-100 rounded-2xl shadow-xl max-w-lg w-full border border-base-300/70">
-                    <div class="flex items-center justify-between px-6 py-4 border-b border-base-300/70">
+        <dialog id="claim-dialog" class="ws-claim-dialog" data-ticket-id="{{ $claimingTicket['id'] }}" aria-labelledby="claim-title"
+                x-data
+                x-init="if (!$el.open) { $el._opener = document.activeElement; $el.showModal(); } $el.addEventListener('close', async () => { const opener = $el._opener; const id = $el.dataset.ticketId; await $wire.cancelClaim(); requestAnimationFrame(() => { const original = (opener && opener.matches && opener.matches('[data-claim-open]')) ? opener : null; const current = Array.from(document.querySelectorAll('[data-claim-open]')).find(node => node.dataset.claimOpen === id); const target = original || current; if (target) target.focus(); }); });"
+                @click="if ($event.target === $el) $el.close()">
+            <div class="ws-claim-card">
+                <header class="ws-claim-head">
+                    <span>Claim ticket</span>
+                    <button type="button" class="ws-claim-close" @click="$el.closest('dialog').close()" aria-label="Close claim dialog">&times;</button>
+                </header>
+                <div class="ws-claim-body">
+                    <h2 id="claim-title">Claim this ticket?</h2>
+                    <p class="ws-mut">Have a quick look before you take it on.</p>
+                    <dl class="ws-claim-rows">
+                        <div><dt>Ticket</dt><dd>{{ $claimingTicket['name'] }}</dd></div>
+                        <div><dt>Account</dt><dd>{{ $claimingTicket['account_name'] ?: 'Account to confirm' }}</dd></div>
+                        <div><dt>Machine</dt><dd>{{ $claimMachine ?: 'Equipment to confirm' }}</dd></div>
+                        <div><dt>Subject</dt><dd>{{ $claimingTicket['subject_text'] ?: $claimingTicket['name'] }}</dd></div>
                         <div>
-                            <h2 class="text-lg font-semibold text-base-content">Claim ticket</h2>
-                            <p class="text-sm text-base-content/60 mt-0.5">Review the ticket details before claiming</p>
+                            <dt>Description</dt>
+                            <dd><span class="ws-claim-desc">{{ $claimDescription ?: 'No description recorded.' }}</span></dd>
                         </div>
-                        <button type="button"
-                                wire:click="cancelClaim"
-                                x-on:click="document.body.classList.remove('overflow-y-hidden')"
-                                class="text-base-content/40 hover:text-base-content transition">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                        </button>
-                    </div>
-
-                    <div class="px-6 py-5 space-y-5">
-                        <div class="flex items-center gap-2">
-                            <span class="text-xs font-medium uppercase tracking-wider text-base-content/50">Ticket</span>
-                            <span class="text-sm font-mono font-bold text-primary">{{ $claimingTicket['name'] ?: ('#' . $claimingTicket['id']) }}</span>
-                        </div>
-
-                        @if(!empty($claimingTicket['account_name']))
-                            <div>
-                                <label class="block text-xs font-semibold text-base-content/50 uppercase tracking-wider mb-1">Account</label>
-                                <div class="flex items-center gap-2 text-sm font-medium text-base-content">
-                                    <svg class="w-4 h-4 text-base-content/40 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
-                                    {{ $claimingTicket['account_name'] }}
-                                </div>
-                            </div>
-                        @endif
-
-                        @if($ctBrand || $ctModel)
-                            <div>
-                                <label class="block text-xs font-semibold text-base-content/50 uppercase tracking-wider mb-1">Machine</label>
-                                <div class="flex items-center gap-2 text-sm font-medium text-base-content">
-                                    <svg class="w-4 h-4 text-base-content/40 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
-                                    {{ trim(($ctBrand ?? '') . ' ' . (($ctBrand && $ctModel) ? '· ' : '') . ($ctModel ?? '')) }}
-                                </div>
-                            </div>
-                        @endif
-
-                        <div>
-                            <label class="block text-xs font-semibold text-base-content/50 uppercase tracking-wider mb-1">Subject</label>
-                            <p class="text-sm font-medium text-base-content break-words">{{ $claimingTicket['subject_text'] ?: $claimingTicket['name'] }}</p>
-                        </div>
-
-                        @if($ctDesc)
-                            <div>
-                                <label class="block text-xs font-semibold text-base-content/50 uppercase tracking-wider mb-1">Description</label>
-                                <div class="text-sm text-base-content/80 whitespace-pre-wrap bg-base-200/50 rounded-xl p-3 border border-base-300/60 max-h-40 overflow-y-auto leading-relaxed">{{ $ctDesc }}</div>
-                            </div>
-                        @endif
-                    </div>
-
-                    <div class="flex items-center justify-end gap-3 px-6 py-4 border-t border-base-300/70 bg-base-200/40 rounded-b-2xl">
-                        <button type="button"
-                                wire:click="cancelClaim"
-                                x-on:click="document.body.classList.remove('overflow-y-hidden')"
-                                class="btn btn-sm btn-ghost">Cancel</button>
-                        <button type="button"
-                                wire:click="confirmClaim"
-                                x-on:click="document.body.classList.remove('overflow-y-hidden')"
-                                wire:loading.attr="disabled"
-                                class="btn btn-sm btn-primary gap-1.5">
-                            <span wire:loading.remove wire:target="confirmClaim">
-                                <svg class="w-3.5 h-3.5 inline-block -mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    </dl>
+                </div>
+                <footer class="ws-claim-foot">
+                    <span class="ws-hand">Almost yours!</span>
+                    <div class="ws-claim-actions">
+                        <button type="button" class="ws-btn ws-btn--plain" @click="$el.closest('dialog').close()">Cancel</button>
+                        <button type="button" class="ws-btn ws-btn--green" wire:click="confirmClaim" wire:loading.attr="disabled">
+                            <span class="ws-btn-inline" wire:loading.remove wire:target="confirmClaim">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-right:6px;"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>
                                 Confirm claim
                             </span>
-                            <span wire:loading wire:target="confirmClaim" class="loading loading-spinner loading-xs"></span>
+                            <span wire:loading wire:target="confirmClaim">Claiming&hellip;</span>
                         </button>
                     </div>
-                </div>
+                </footer>
             </div>
-        </div>
+        </dialog>
     @endif
 
-    {{-- ───── Transfer-target picker modal (unchanged behavior) ───── --}}
-            {{-- Branded slow-claim overlay. Same pattern as the TSR
-                 submit overlay: only slow claims surface it, quick
-                 ones just spin the button. Covers the confirm modal
-                 so the claim can't be double-fired. --}}
-            <div wire:loading.delay.longest.flex wire:target="confirmClaim"
-                 style="display: none;"
-                 class="fixed inset-0 z-[60] items-center justify-center bg-base-300/60 backdrop-blur-sm"
-                 role="status" aria-label="Claiming ticket">
-                <div class="animate-enter rounded-2xl bg-base-100 border border-base-300/70 shadow-xl px-8 py-6 flex flex-col items-center gap-2 max-w-xs text-center">
-                    <x-mc-logo width="160px" />
-                    <p class="text-sm font-semibold text-base-content mt-1">Claiming ticket…</p>
-                    <p class="text-xs text-base-content/60">Writing your assignment to Monday.com.</p>
-                </div>
-            </div>
-
     @if($transferTicketId)
-        <div class="fixed inset-0 z-50 overflow-y-auto"
-             x-data
-             x-init="document.body.classList.add('overflow-y-hidden')"
-             x-on:keydown.escape.window="$wire.cancelTransfer(); document.body.classList.remove('overflow-y-hidden')"
-             x-on:close-transfer-modal.window="document.body.classList.remove('overflow-y-hidden')">
-            <div class="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
-                 wire:click="cancelTransfer"
-                 x-on:click="document.body.classList.remove('overflow-y-hidden')"></div>
+        <div class="ws-modal" role="dialog" aria-modal="true" aria-labelledby="transfer-title">
+            <div class="ws-modal-card">
+                <span class="ws-eb">Transfer ticket</span>
+                <h2 id="transfer-title">{{ $transferTicketName }}</h2>
+                <p class="ws-mut ws-sm" style="margin-top:4px;">Hand this ticket to another service engineer.</p>
 
-            <div class="min-h-full flex items-center justify-center p-4">
-                <div class="relative bg-base-100 rounded-2xl shadow-xl max-w-lg w-full border border-base-300/70">
-                    <div class="flex items-center justify-between px-6 py-4 border-b border-base-300/70">
-                        <div>
-                            <h2 class="text-lg font-semibold text-base-content">Transfer {{ $transferTicketName ?: ('ticket #' . $transferTicketId) }}</h2>
-                            <p class="text-sm text-base-content/60 mt-0.5">
-                                Pick a TSP to take over. They'll need to confirm on their dashboard before it moves on Monday.
-                            </p>
-                        </div>
-                        <button type="button"
-                                wire:click="cancelTransfer"
-                                x-on:click="document.body.classList.remove('overflow-y-hidden')"
-                                class="text-base-content/40 hover:text-base-content transition">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                        </button>
+                <div class="ws-field" style="margin-top:16px;">
+                    <label for="transfer-target">Send to</label>
+                    <select class="ws-select" id="transfer-target" wire:model.live="transferToUserId">
+                        <option value="">Choose a teammate&hellip;</option>
+                        @foreach($transferTargets as $target)
+                            <option value="{{ $target['id'] }}" @disabled(!$target['assignable'])>{{ $target['name'] }}@if($target['region']) &middot; {{ $target['region'] }}@endif</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="ws-field">
+                    <span class="ws-label">Scope</span>
+                    <div class="ws-chips">
+                        <button type="button" class="ws-chip-btn" wire:click="setTransferScope('same')" style="{{ $transferScope === 'same' ? 'background:var(--green-pale)' : '' }}">Same region</button>
+                        <button type="button" class="ws-chip-btn" wire:click="setTransferScope('all')" style="{{ $transferScope === 'all' ? 'background:var(--green-pale)' : '' }}">All regions</button>
                     </div>
-
-                    <div class="px-6 py-5 space-y-4">
-                        <div class="flex items-center gap-2 flex-wrap">
-                            <span class="text-xs font-semibold text-base-content/60 uppercase tracking-wider">Branch scope</span>
-                            <div class="join">
-                                <button type="button"
-                                        wire:click="setTransferScope('same')"
-                                        class="join-item btn btn-sm {{ $transferScope === 'same' ? 'btn-primary' : 'btn-ghost' }}">
-                                    Same branch
-                                </button>
-                                <button type="button"
-                                        wire:click="setTransferScope('all')"
-                                        class="join-item btn btn-sm {{ $transferScope === 'all' ? 'btn-primary' : 'btn-ghost' }}">
-                                    All branches
-                                </button>
-                            </div>
-                            @if($transferScope === 'all')
-                                <span class="badge badge-warning badge-sm gap-1">
-                                    <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-                                    Cross-branch
-                                </span>
-                            @endif
-                        </div>
-
-                        @if(empty($transferTargets))
-                            <div class="text-sm text-base-content/70 flex items-start gap-3 p-4 rounded-xl bg-base-200/50 border border-base-300/60">
-                                <svg class="w-5 h-5 text-base-content/40 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                @if($transferScope === 'same')
-                                    <span>No other TSP in your branch is available to receive this ticket right now — switch to <strong>All branches</strong> to find a receiver in another region.</span>
-                                @else
-                                    <span>No TSP across any branch is currently available to receive this ticket.</span>
-                                @endif
-                            </div>
-                        @else
-                            <fieldset>
-                                <legend class="block text-xs font-semibold text-base-content/60 uppercase tracking-wider mb-2">
-                                    Choose the receiving TSP <span class="normal-case font-normal">({{ collect($transferTargets)->where('assignable', true)->count() }} available)</span>
-                                </legend>
-                                <div class="space-y-2 max-h-72 overflow-y-auto pr-1">
-                                    @foreach($transferTargets as $target)
-                                        <label class="flex items-start gap-3 p-3 rounded-xl border {{ $target['assignable'] ? 'border-base-300/60 bg-base-200/30 hover:border-primary/50 hover:bg-primary/10 cursor-pointer transition' : 'border-base-300/30 bg-base-200/10 opacity-60 cursor-not-allowed' }}"
-                                               wire:key="target-{{ $target['id'] }}"
-                                               @if(!$target['assignable']) title="This TSP has no Monday.com person id linked yet — an admin must link it before they can receive transfers." @endif>
-                                            <input type="radio"
-                                                   name="transferTarget"
-                                                   value="{{ $target['id'] }}"
-                                                   wire:model.live="transferToUserId"
-                                                   class="radio radio-primary radio-sm mt-0.5"
-                                                   @if(!$target['assignable']) disabled @endif>
-                                            <span class="flex-1 min-w-0">
-                                                <span class="block text-sm font-semibold text-base-content">{{ $target['name'] }}</span>
-                                                <span class="block text-xs text-base-content/50 truncate">{{ $target['email'] }}</span>
-                                                @if(!$target['assignable'])
-                                                    <span class="block text-[10px] text-warning mt-0.5">No Monday account linked</span>
-                                                @endif
-                                            </span>
-                                            @if(!empty($target['region']))
-                                                <span class="badge badge-ghost badge-sm shrink-0">{{ $target['region'] }}</span>
-                                            @endif
-                                        </label>
-                                    @endforeach
-                                </div>
-                            </fieldset>
-                            <p class="text-[11px] text-base-content/50">
-                                The original assignment on Monday.com is only replaced after the receiving TSP confirms.
-                            </p>
-                        @endif
-                    </div>
-
-                    <div class="flex items-center justify-end gap-3 px-6 py-4 border-t border-base-300/70 bg-base-200/40 rounded-b-2xl">
-                        <button type="button"
-                                wire:click="cancelTransfer"
-                                x-on:click="document.body.classList.remove('overflow-y-hidden')"
-                                class="btn btn-sm btn-ghost">Cancel</button>
-                        <button type="button"
-                                wire:click="requestTransfer"
-                                wire:loading.attr="disabled"
-                                wire:target="requestTransfer"
-                                @disabled(empty($transferToUserId))
-                                class="btn btn-sm btn-primary gap-1"
-                                title="{{ empty($transferToUserId) ? 'Select a TSP first' : 'Send the transfer request' }}">
-                            <span wire:loading.remove wire:target="requestTransfer">Send request</span>
-                            <span wire:loading wire:target="requestTransfer" class="loading loading-spinner loading-xs"></span>
-                        </button>
-                    </div>
+                </div>
+                <div class="ws-actions">
+                    <button type="button" class="ws-btn ws-btn--plain" wire:click="cancelTransfer">Cancel</button>
+                    <button type="button" class="ws-btn" wire:click="requestTransfer" wire:loading.attr="disabled">Send transfer request</button>
                 </div>
             </div>
         </div>
     @endif
 </div>
-
-{{-- ───── Realtime Pusher subscription (unchanged) ───── --}}
-@once
-    @push('scripts')
-        <script>
-            (function () {
-                var regionCode = @json(
-                    \App\Support\RegionResolver::resolveForCustomer(auth()->user())
-                );
-                var mod = window.__realtimeDashboard
-                    || (window.__realtimeDashboard = {
-                        init: function () {},
-                    });
-                if (typeof mod.init === 'function') {
-                    mod.init({ regionCode: regionCode });
-                }
-            })();
-        </script>
-    @endpush
-@endonce

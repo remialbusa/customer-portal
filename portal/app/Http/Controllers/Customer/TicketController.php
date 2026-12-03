@@ -15,7 +15,7 @@ class TicketController extends Controller
     /**
      * Show the new-ticket form.
      */
-    public function create(): View
+    public function create(Request $request): View
     {
         $user = auth()->user();
 
@@ -25,10 +25,10 @@ class TicketController extends Controller
             ->orderBy('brand')
             ->get();
 
-        return view('customer.tickets.create', [
+        return view('customer.console.new-request', [
             'user'         => $user,
             'machines'     => $machines,
-            'requestTypes' => ['Repair (Urgent)', 'Request (Non-urgent)'],
+            'selectedMachine' => $machines->firstWhere('id', $request->integer('machine'))?->id,
         ]);
     }
 
