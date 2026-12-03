@@ -6,7 +6,7 @@
         <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="auth-user-id" content="{{ auth()->id() }}">
 
-        <title>{{ config('app.name', 'MCBIO SERVICE PORTAL') }}</title>
+        <title>{{ $documentTitle ?? config('app.name', 'MCBIO SERVICE PORTAL') }}</title>
 
         <link rel="icon" type="image/png" href="{{ asset('images/brand/favicon-mcbio.png') }}">
 

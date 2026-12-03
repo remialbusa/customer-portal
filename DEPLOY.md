@@ -1,150 +1,29 @@
-# CI/CD Deployment Guide
+# Manual SSH deployment
 
-## Architecture
+GitHub Actions runs the existing CI checks. Production is released explicitly over SSH from a reviewed `main` commit, using the same Git-based workflow as admin-system.
 
-```
-GitHub push to main
-  ↓
-GitHub Actions CI (test)
-  ├── composer install
-  ├── npm ci + vite build
-  ├── php artisan test
-  ├── scripts/test_tsr_form.php (36/36)
-  └── verify_fixes.php (advisory)
-  ↓
-GitHub Actions CD (deploy)
-  ├── composer install --no-dev --optimize-autoloader
-  ├── npm ci + vite build (production)
-  ├── SCP files to cPanel via SSH
-  └── SSH: migrate → cache → permissions
-  ↓
-cPanel @ https://customer-portal.mcbtsi.com
-```
+The customer portal lives at `/home4/mcbtsjq1/customer-portal.mcbtsi.com/portal` and serves `https://customer-portal.mcbtsi.com`. Use a separate checkout at `~/customer-portal-release`. The cPanel document root can stay in place.
 
-## One-time setup
+## One-time checkout
 
-### 1. Generate SSH key for deployment
+Run on cPanel after approving the cutover.
 
-On your local machine:
 ```bash
-ssh-keygen -t ed25519 -C "github-actions-deploy" -f deploy_key -N ""
+git clone --branch main https://github.com/remialbusa/customer-portal.git ~/customer-portal-release
 ```
 
-This creates:
-- `deploy_key` (private) — goes into GitHub Secrets
-- `deploy_key.pub` (public) — goes into cPanel
+## Release
 
-### 2. Add public key to cPanel
+1. Build frontend assets locally with `npm ci` and `npm run build` from `portal/`. Include `portal/public/build` in the approved release commit with an explicit force-add of that path, since the build is ignored by default. Review the artifact and changed files before stage, commit, and push. Wait for CI on the approved `main` commit.
+2. Back up the existing portal files before the first cutover. Take a database backup for the first SSH deploy and any release that changes migrations.
+3. Connect through the existing cPanel SSH account. From the separate checkout, fast-forward and deploy the full reviewed commit SHA.
 
-1. Log in to cPanel → **SSH Access** (under Security)
-2. Or use **Terminal** in cPanel if available
-3. Append the public key:
 ```bash
-mkdir -p ~/.ssh && chmod 700 ~/.ssh
-echo "<contents of deploy_key.pub>" >> ~/.ssh/authorized_keys
-chmod 600 ~/.ssh/authorized_keys
+cd ~/customer-portal-release
+git pull --ff-only origin main
+bash portal/scripts/deploy-ssh.sh "$PWD" "$HOME/customer-portal.mcbtsi.com/portal" REVIEWED_COMMIT_SHA --db-backup-confirmed
 ```
 
-### 3. Test SSH connection
-```bash
-ssh -i deploy_key -p <port> <cpanel-user>@<cpanel-host> "pwd"
-```
+Pass `--db-backup-confirmed` only after taking the database backup. Subsequent releases with unchanged migrations can omit it. The script verifies the commit and built assets, installs production Composer dependencies before copying release files, keeps server environment and storage files, rebuilds Laravel caches, and checks the portal login over HTTPS. It retains existing files that are absent from the release. For a code rollback, review and release a Git revert with rebuilt assets. Database restore is a separate operation.
 
-### 4. Set GitHub Secrets
-
-Go to **GitHub repo → Settings → Secrets and variables → Actions → New repository secret**
-
-| Secret | Value | Example |
-|---|---|---|
-| `CPANEL_HOST` | Server hostname or IP | `mcbtsi.com` or `192.168.1.100` |
-| `CPANEL_USER` | cPanel username | `mcbtsicu` |
-| `CPANEL_SSH_KEY` | Contents of `deploy_key` (private key) | `-----BEGIN OPENSSH PRIVATE KEY-----...` |
-| `CPANEL_SSH_PORT` | SSH port (usually 22) | `22` |
-| `CPANEL_DEPLOY_PATH` | Absolute path to project root on server | `/home/mcbtsicu/customer-portal` |
-
-### 5. Create GitHub Environment (optional but recommended)
-
-1. Go to **Settings → Environments → New environment**
-2. Name it `production`
-3. Add **Required reviewers** (yourself) for manual deploy approval
-4. This gates deployment so you must click "Approve and deploy" in the GitHub UI
-
-## How it works
-
-### CI (every push + PR)
-- Runs on **ubuntu-latest** with PHP 8.3 + Node 20
-- Installs deps, builds Vite, runs all tests
-- PR merges are blocked if CI fails
-
-### CD (push to `main` only)
-- Only runs after CI passes
-- Builds production assets (no dev deps)
-- SCPs files to cPanel
-- SSHes in to run migrations + cache commands
-- Requires `production` environment approval if configured
-
-### Manual deployment (SSH into cPanel)
-```bash
-cd /home/mcbtsicu/customer-portal/portal
-bash scripts/deploy.sh
-```
-
-## File structure on cPanel
-
-```
-/home/<cpanel-user>/
-└── customer-portal/          ← CPANEL_DEPLOY_PATH
-    └── portal/               ← Laravel root
-        ├── app/
-        ├── bootstrap/
-        ├── config/
-        ├── database/
-        │   └── database.sqlite
-        ├── public/            ← Document root (set in cPanel)
-        │   ├── index.php
-        │   ├── build/         ← Vite output (shipped by CI)
-        │   ├── .htaccess
-        │   └── images/
-        ├── resources/
-        ├── routes/
-        ├── scripts/
-        ├── storage/
-        ├── vendor/            ← Production deps only
-        ├── .env               ← NOT in git (manually placed)
-        └── artisan
-```
-
-## Troubleshooting
-
-### Scheduler (offline TSR drainer)
-`SyncPendingTsrReports` (the Monday-sync safety net for offline TSRs) is
-registered to run every 5 minutes in `bootstrap/app.php`. On cPanel, add a
-cron job (cPanel → Cron Jobs → every minute):
-
-```
-* * * * * cd /home/USER/CPANEL_DEPLOY_PATH && php artisan schedule:run >> /dev/null 2>&1
-```
-
-Verify with: `php artisan schedule:list` (should show `tsr-drainer`).
-
-### Deploy fails with "Permission denied"
-- Check `deploy_key.pub` is in cPanel's `~/.ssh/authorized_keys`
-- Verify cPanel user has write access to `CPANEL_DEPLOY_PATH`
-
-### Migrations fail
-- SSH in and check: `php artisan migrate:status`
-- If DB is locked: `sqlite3 database/database.sqlite ".tables"`
-
-### Vite assets not loading
-- Check `public/build/manifest.json` exists
-- Verify `.env` has correct `APP_URL`
-- Run: `php artisan view:clear && php artisan view:cache`
-
-### Rollback
-If a deploy breaks production, SSH in and restore the previous version:
-```bash
-cd /home/mcbtsicu/customer-portal/portal
-git log --oneline -5          # find last good commit
-git checkout <commit-hash>    # restore files
-bash scripts/deploy.sh        # re-deploy
-```
+Keep the existing cPanel cron running `php artisan schedule:run` every minute. The deployment does not change the scheduler or hosting settings.

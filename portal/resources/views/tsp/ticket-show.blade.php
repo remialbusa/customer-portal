@@ -62,8 +62,7 @@
                        • Affected Machine callout (amber-tinted, brand · model)
                        • Customer email + Submitted 2-column grid
                        • Description (full width)
-                     Plus a "Create Service Report" button at the bottom of
-                     the card that opens the TSR form in a Bootstrap modal. --}}
+                     The filing link opens the report page in a new tab. --}}
                 <div class="lg:col-span-1">
                     {{-- Alpine `ticketStatusPoller` wrapper. The
                          `pollerXData` string is built in the controller
@@ -71,7 +70,7 @@
                          a fully-formed JS object literal, so we just
                          echo it unescaped inside `x-data`. The card
                          body lives inside the wrapper so the badge and
-                         the "Create service report" button both react
+                         the "File service report" link both react
                          to polled status changes. --}}
                     <div x-data="{{ $pollerXData }}" x-init="init()">
                     <x-ui.card padding="p-0">
@@ -205,18 +204,7 @@
                             </div>
                         @endif
 
-                        {{-- Create Service Report — opens an in-place modal
-                             that hosts the TSR Livewire form. The modal
-                             pattern is preferred over a full-page route
-                             because the form is long enough to be
-                             disorienting on its own URL, and the user
-                             needs the ticket context (description,
-                             affected machine) visible right above
-                             while filling it in. The `<x-modal>`
-                             component is the Breeze Tailwind/Alpine
-                             modal — no Bootstrap JS or CDN is involved,
-                             so it can't silently fail to open. --}}
-                        <div class="px-5 py-4 bg-base-200/60 border-t border-base-300/70 flex items-center justify-between gap-3">
+                        <div class="px-5 py-4 bg-base-200/60 border-t border-base-300/70 flex flex-wrap items-center justify-between gap-3">
                             <div class="text-xs text-base-content/60"
                                  x-show="! hasReport" x-cloak>
                                 On-site work complete? File the post-service report.
@@ -227,23 +215,17 @@
                                 Service report on file
                             </div>
 
-                            {{-- When hasReport is true, the poller swaps
-                                 the Create button for a View TSR link.
-                                 The href is the route built on the
-                                 server when the page first rendered; if
-                                 the report was created in another tab
-                                 since then, the poller reloads the
-                                 page (cheaper than guessing the new id
-                                 from the client). --}}
-                            <button
-                                type="button"
-                                class="btn btn-primary btn-sm gap-1.5"
-                                x-show="! hasReport"
-                                x-on:click="$dispatch('open-modal', 'tsr-create-{{ $ticket['id'] }}')"
+                            <a
+                                class="btn btn-primary btn-sm min-h-11 gap-1.5"
+                                x-show="!hasReport"
+                                @if ($existingReport) x-cloak @endif
+                                href="{{ route('tsp.tickets.tsr.create', ['id' => $ticket['id']]) }}"
+                                target="_blank"
+                                rel="noopener"
                             >
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                                Create service report
-                            </button>
+                                File service report <span class="sr-only">(opens in a new tab)</span>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h6v6M19 5l-8 8M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
+                            </a>
                             <template x-if="hasReport && tsrShowUrl">
                                 <a :href="tsrShowUrl"
                                    class="btn btn-success btn-sm gap-1.5">
@@ -260,7 +242,7 @@
                             <button
                                 type="button"
                                 class="btn btn-success btn-sm gap-1.5"
-                                x-show="hasReport && ! tsrShowUrl"
+                                x-show="hasReport && !tsrShowUrl" x-cloak
                                 x-on:click="window.location.reload()"
                             >
                                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
@@ -270,34 +252,6 @@
                     </x-ui.card>
                     </div>{{-- /x-data Alpine wrapper --}}
 
-                    {{-- "TSR saved" toast. The CreateServiceReport
-                         Livewire component dispatches a window-level
-                         `tsr.saved` event (with the new report's
-                         localId) when the form successfully saves.
-                         We listen for that event here and surface a
-                         4s DaisyUI toast at the bottom of the
-                         customer-info column so the TSP gets
-                         confirmation even though the modal closed.
-                         A bit of state on the poller (savedToastVisible)
-                         is flipped via a custom event, so the toast
-                         and the "View TSR" link stay in sync. --}}
-                    <div
-                        class="toast toast-end z-50"
-                        x-data="tsrSavedToast()"
-                        x-init="init()"
-                        x-show="visible"
-                        x-cloak
-                        x-transition.opacity.duration.200ms
-                        style="display: none;"
-                    >
-                        <div class="alert alert-success shadow-lg">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-                            <div class="text-sm">
-                                <strong>TSR saved.</strong>
-                                <span class="text-base-content/80">Syncing to Monday.com.</span>
-                            </div>
-                        </div>
-                    </div>
                 </div>
 
                 {{-- Chat panel.
@@ -404,25 +358,15 @@
         </div>
     </div>
 
-    {{-- ───────────────────── TSR create modal ─────────────────────
-         In-place TSR (Technical Service Report) form. Uses the
-         Breeze Tailwind/Alpine `<x-modal>` (no Bootstrap CDN needed)
-         so opening is reliable — Alpine is always present on the
-         app layout. The modal body is a Livewire component
-         (<livewire:tsp.tickets.create-service-report>) which owns
-         form state, draft autosave, sync state, and submission.
-
-         Sized 4xl on desktop / fullscreen on mobile so the form has
-         room to breathe. --}}
-    <x-modal name="tsr-create-{{ $ticket['id'] }}" max-width="2xl" focusable>
-        <div class="px-6 py-5 max-h-[85vh] overflow-y-auto" x-data x-on:keydown.escape.window="$dispatch('close-modal', 'tsr-create-{{ $ticket['id'] }}')">
-            <livewire:tsp.tickets.create-service-report :ticket-number="(string) $ticket['id']" />
-        </div>
-    </x-modal>
-
     @once
         @push('scripts')
+            <script src="{{ asset('js/portal/offline-tsr.js') }}" defer></script>
             <script>
+                // Let a returning ticket tab drain queued reports after the editor closes.
+                window.__tsrTicketNumber = @json((string) $ticket['id']);
+                window.__tsrSyncUrl = @json(route('tsp.tickets.tsr.sync', ['id' => $ticket['id']]));
+                window.__tsrStoreUrl = null;
+
                 // ----------------------------------------------------------------
                 //  ticketStatusPoller — Alpine component for the ticket-show
                 //  page's status badge. Polls /tsp/tickets/{id}/status.json
@@ -441,26 +385,13 @@
                         intervalMs: opts.intervalMs || 15000,
                         currentStatus: opts.initialStatus || null,
                         currentBadge:  opts.initialBadge  || 'badge-ghost',
-                        // Track whether a TSR exists for this ticket.
-                        // The page hydrates with whatever the controller
-                        // found at render time; the poller keeps it in
-                        // sync so a TSR submitted in another tab turns
-                        // the "Create service report" button into a
-                        // "View TSR" link without a hard reload.
+                        // Reflect reports filed in other tabs when the ticket status is refreshed.
                         hasReport: !! opts.initialHasReport,
                         tsrShowUrl: opts.tsrShowUrl || null,
                         lastFetchedAt: null,
                         lastUpdatedAt: null,
                         connected: false,
                         _timer: null,
-                        // When the report flips to "exists" in a tab that
-                        // didn't have a TSR at page render, we don't know
-                        // the new id from the client side. We stash a
-                        // "we'd need to reload to get the right link"
-                        // flag and let the view show a "Refresh to view
-                        // TSR" button instead of a broken link.
-                        _needsReloadForLink: false,
-
                         // Map a status text to a Figma pill tone. The
                         // exact same match() expression lives in the
                         // controller; keep them in sync. Doing
@@ -497,23 +428,6 @@
                                 } else {
                                     this._tick();
                                 }
-                            });
-                            // When the CreateServiceReport Livewire
-                            // component saves a TSR, it dispatches a
-                            // window-level `tsr.saved` event. Flip
-                            // hasReport to true so the "Create service
-                            // report" button swaps for a "View TSR"
-                            // link (or "Refresh to view TSR" if we
-                            // didn't have the link rendered), and
-                            // kick the next poll so the status
-                            // endpoint catches up with reality faster
-                            // than the 15s default.
-                            window.addEventListener('tsr.saved', () => {
-                                if (! this.hasReport) {
-                                    this.hasReport = true;
-                                    this._needsReloadForLink = true;
-                                }
-                                this._tick();
                             });
                         },
 
@@ -562,58 +476,10 @@
                                     this.currentBadge  = this._badgeFor(newStatus);
                                 }
 
-                                // has_report boolean from the JSON
-                                // endpoint. If it flipped to true and
-                                // we don't have a link, we'll show a
-                                // "Refresh to view TSR" button.
-                                const newHasReport = !! json.has_report;
-                                if (newHasReport !== this.hasReport) {
-                                    this.hasReport = newHasReport;
-                                    if (newHasReport && ! this.tsrShowUrl) {
-                                        this._needsReloadForLink = true;
-                                    }
-                                }
+                                this.hasReport = !! json.has_report;
                             } catch (e) {
                                 this.connected = false;
                             }
-                        },
-                    };
-                };
-
-                // ----------------------------------------------------------------
-                //  tsrSavedToast — tiny Alpine component that listens
-                //  for the Livewire CreateServiceReport component's
-                //  window-level `tsr.saved` event and shows a DaisyUI
-                //  alert for 4 seconds. We keep this as a separate
-                //  component (not a flag on ticketStatusPoller) so the
-                //  toast can be rendered outside the poller's x-data
-                //  scope and so the auto-hide timer doesn't share
-                //  state with the polling loop.
-                //
-                //  Why window-level: Livewire 3's `$this->dispatch()`
-                //  on a component fires a CustomEvent on the window
-                //  by default, which is exactly what we want — no
-                //  manual wiring to a specific DOM node, no Alpine
-                //  `$dispatch` adapter required.
-                // ----------------------------------------------------------------
-                window.tsrSavedToast = function () {
-                    return {
-                        visible: false,
-                        _timer: null,
-
-                        init() {
-                            window.addEventListener('tsr.saved', () => this._show());
-                        },
-
-                        _show() {
-                            this.visible = true;
-                            if (this._timer) {
-                                clearTimeout(this._timer);
-                            }
-                            this._timer = setTimeout(() => {
-                                this.visible = false;
-                                this._timer = null;
-                            }, 4000);
                         },
                     };
                 };

@@ -5,30 +5,16 @@
      All form state lives in the Livewire component; this view is
      a presentational layer only.
 
-     UX notes:
-       * The top "sticky bar" actually uses position: sticky so the
-         TSP always sees the ticket #, status, and Save button.
-       * Required fields are marked with a red * and the form
-         scrolls to the first error after a failed submit.
-       * Total minutes is shown as a friendly "Xh Ym" string.
-       * Co-TSPs are entered as comma-separated ids with a live
-         preview of how many were parsed.
-       * The whole form degrades gracefully: if Alpine isn't ready
-         the server-rendered HTML still works (Livewire's wire:model
-         + @push scripts handle the rest).
      ============================================================= --}}
 
 @php
-    // Status -> DaisyUI semantic tokens. Centralized here so the
-    // pill picker (step 2) and the sync pill agree on the mapping.
-    $statusTones = [
-        'open'        => ['tone' => 'ghost',   'dot' => 'bg-base-content/40', 'label' => 'Open'],
-        'in_progress' => ['tone' => 'primary', 'dot' => 'bg-primary',         'label' => 'In progress'],
-        'pending'     => ['tone' => 'warning', 'dot' => 'bg-warning',         'label' => 'Pending'],
-        'escalated'   => ['tone' => 'error',   'dot' => 'bg-error',           'label' => 'Escalated'],
-        'completed'   => ['tone' => 'success', 'dot' => 'bg-success',         'label' => 'Completed'],
+    $statusLabels = [
+        'open' => 'Open',
+        'in_progress' => 'In progress',
+        'pending' => 'Pending',
+        'escalated' => 'Escalated',
+        'completed' => 'Completed',
     ];
-    $currentTone = $statusTones[$serviceStatus] ?? $statusTones['in_progress'];
 
     // Friendly duration ("3h 15m" / "45m" / "0m").
     $duration = $totalMinutes > 0
@@ -60,104 +46,61 @@
     x-data="tsrForm()"
     x-init="init()"
 >
-    {{-- ───────────────────── Header ───────────────────── --}}
-    <div class="px-5 py-4 border-b border-base-300/70 flex flex-wrap items-center gap-3 sticky top-0 bg-base-100 z-10">
-        <div class="flex items-center gap-2 min-w-0">
-            <span class="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0" aria-hidden="true">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+    <div class="tsr-toolbar">
+        <div class="tsr-connection" role="status">
+            <span class="tsr-online" :class="{ 'is-offline': !online }">
+                <span x-text="online ? 'Online' : 'Offline'">Online</span>
             </span>
-            <div class="min-w-0">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-base-content/60">Service report</div>
-                <div class="text-base font-semibold text-base-content truncate">Ticket #{{ $ticketNumber }}</div>
-            </div>
+            <span
+                class="tsr-sync"
+                x-ref="syncPill"
+                :class="{ 'is-error': error > 0 }"
+                :title="syncPillTitle"
+                x-show="pending || syncing || synced || error"
+                x-text="syncPillLabel"
+                x-cloak
+            ></span>
         </div>
-        <div class="flex-1"></div>
-        <span
-            class="badge badge-sm gap-1 font-medium"
-            :class="{
-                'badge-error': error > 0,
-                'badge-info': syncing > 0,
-                'badge-warning': pending > 0,
-                'badge-success': synced > 0 && error === 0 && pending === 0,
-                'badge-ghost': synced === 0 && pending === 0 && syncing === 0 && error === 0,
-            }"
-            :title="syncPillTitle"
-        >
-            <span x-text="syncPillIcon" aria-hidden="true"></span>
-            <span x-text="syncPillLabel"></span>
-        </span>
-        <span class="inline-flex items-center gap-1.5 text-[11px] text-base-content/60" :title="online ? 'Connected — changes sync automatically' : 'No internet — changes are saved locally'">
-            <span class="w-1.5 h-1.5 rounded-full" :class="online ? 'bg-success' : 'bg-warning'"></span>
-            <span x-text="online ? 'Online' : 'Offline'">Online</span>
-        </span>
-        {{-- Manual "Save draft" — explicit, discoverable way to save
-             without submitting. Lives in the top header so it sits
-             inside the x-data scope (the bottom sticky bar is
-             re-parented out of the form by Livewire's morph, so its
-             Alpine directives don't resolve). --}}
         <button
             type="button"
-            class="btn btn-ghost btn-sm gap-1.5"
+            class="tsr-button tsr-button--secondary"
             @click="saveDraftManual()"
             :title="draftSavedAt ? 'Draft saved just now' : 'Save your progress as a draft on this device'"
         >
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-            <span x-text="draftSavedAt ? 'Saved ✓' : 'Save draft'"></span>
+            <span x-text="draftSavedAt ? 'Draft saved' : 'Save draft'">Save draft</span>
         </button>
     </div>
 
-    {{-- ───────────────────── Stepper ───────────────────── --}}
-    <div class="px-5 py-4 border-b border-base-300/70 bg-base-200/40">
-        <ol class="flex items-center w-full" role="list">
+    <nav aria-label="Service report steps">
+        <ol class="tsr-steps" role="list">
             @foreach ($stepLabels as $num => $label)
-                @php $isLast = $num === count($stepLabels); @endphp
-                <li class="flex items-center flex-1 min-w-0" x-show="currentStep >= {{ $num - 1 }} && currentStep <= {{ $num + 1 }}">
+                <li>
                     <button
                         type="button"
-                        class="flex items-center gap-2 min-w-0 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-md"
+                        class="tsr-step"
                         x-on:click="goToStep({{ $num }})"
                         :aria-current="currentStep === {{ $num }} ? 'step' : null"
+                        aria-controls="report-step-{{ $num }}"
                     >
-                        <span
-                            class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold border-2 transition shrink-0"
-                            :class="{
-                                'bg-primary border-primary text-primary-content': currentStep === {{ $num }},
-                                'bg-secondary border-secondary text-secondary-content': currentStep > {{ $num }},
-                                'bg-base-100 border-base-300 text-base-content/50': currentStep < {{ $num }},
-                            }"
-                        >
-                            <template x-if="currentStep > {{ $num }}">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
-                                    <path fill-rule="evenodd" d="M16.704 5.296a1 1 0 010 1.408l-7.997 8a1 1 0 01-1.408 0l-3.999-4a1 1 0 011.408-1.408L8 12.59l7.296-7.294a1 1 0 011.408 0z" clip-rule="evenodd" />
-                                </svg>
-                            </template>
-                            <template x-if="currentStep <= {{ $num }}">
-                                <span>{{ $num }}</span>
-                            </template>
-                        </span>
-                        <span
-                            class="text-xs font-medium truncate hidden sm:inline"
-                            :class="currentStep === {{ $num }} ? 'text-primary' : (currentStep > {{ $num }} ? 'text-base-content' : 'text-base-content/50')"
-                        >{{ $label }}</span>
+                        <span class="tsr-step-number" aria-hidden="true">{{ $num }}</span>
+                        <span>{{ $label }}</span>
                     </button>
-                    @if (! $isLast)
-                        <div class="flex-1 h-0.5 mx-2 rounded" :class="currentStep > {{ $num }} ? 'bg-secondary' : 'bg-base-300'"></div>
-                    @endif
                 </li>
             @endforeach
         </ol>
-    </div>
+    </nav>
 
     {{-- ───────────────────── Flash messages ───────────────────── --}}
     @if ($lastError)
-        <div class="mx-5 mt-4 alert alert-error" role="alert">
+        <div class="tsr-alert alert alert-error" role="alert" tabindex="-1" x-init="$nextTick(() => $el.focus())">
             <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M4.93 19h14.14a2 2 0 001.74-3L13.74 4a2 2 0 00-3.48 0L3.19 16a2 2 0 001.74 3z"/></svg>
             <div class="text-sm"><strong>Something went wrong:</strong> {{ $lastError }}</div>
         </div>
     @endif
 
     @if (session('tsr.saved'))
-        <div class="mx-5 mt-4 alert alert-success" role="status" x-data x-init="queueDrain()">
+        <div class="tsr-alert alert alert-success" role="status" tabindex="-1" x-init="queueDrain(); $nextTick(() => $el.focus())">
             <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
             <div class="text-sm">
                 <strong>Report saved!</strong>
@@ -171,7 +114,7 @@
          network request and stored in the device queue (IndexedDB /
          localStorage). It will POST to the server on the next drain
          trigger (online event, 60s poll, or "Sync to Monday"). --}}
-    <div class="mx-5 mt-4 alert alert-warning" role="status" x-show="offlineQueued" x-cloak>
+    <div class="tsr-alert alert alert-warning" role="status" x-show="offlineQueued" x-cloak>
         <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
         <div class="text-sm">
             <strong>Report saved on this device.</strong>
@@ -181,7 +124,7 @@
 
     {{-- ───────────────────── Draft autosave status ───────────────────── --}}
     <div
-        class="mx-5 mt-4 alert alert-info"
+        class="tsr-alert alert alert-info"
         role="status"
         x-show="hasDraft && !_draftRestored"
         x-cloak
@@ -194,32 +137,32 @@
         <button type="button" class="btn btn-ghost btn-xs" @click="discardDraft()">Start fresh</button>
     </div>
 
-    <form wire:submit.prevent="submit" novalidate>
-        <div class="px-5 py-5 space-y-6">
+    <form wire:submit.prevent="submit" aria-label="Ticket #{{ $ticketNumber }} service report" novalidate>
+        <div class="tsr-body">
 
             {{-- ═════════════════════════════════════════════════════
                  STEP 1 — Equipment & Service Time
                  ═════════════════════════════════════════════════════ --}}
-            <section x-show="currentStep === 1" x-transition.opacity>
+            <section id="report-step-1" aria-labelledby="report-step-title-1" x-show="currentStep === 1">
                 <div class="mb-4">
-                    <h3 class="text-base font-semibold text-base-content">Equipment &amp; service time</h3>
-                    <p class="text-sm text-base-content/60 mt-0.5">What did you service, and for how long?</p>
+                    <h2 id="report-step-title-1">Equipment &amp; service time</h2>
+                    <p class="tsr-section-note">What did you service, and for how long?</p>
                 </div>
 
-                <div class="rounded-2xl border border-base-300/70 bg-base-100 p-5 shadow-sm mb-4">
+                <div class="tsr-group">
                     <div class="flex items-center gap-2 mb-3">
                         <span class="w-6 h-6 rounded-md bg-primary/10 text-primary flex items-center justify-center" aria-hidden="true">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
                         </span>
                         <h4 class="text-sm font-semibold text-base-content">Equipment details</h4>
                     </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="tsr-field-grid">
                         <label class="form-control w-full">
                             <div class="label py-1"><span class="label-text text-sm font-medium">Machine / system serial number</span></div>
                             <input
                                 type="text"
                                 wire:model.blur="machineSystemSerialNumber"
-                                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                class="tsr-input"
                                 placeholder="e.g. SN-2024-00123"
                                 autocomplete="off"
                             />
@@ -229,7 +172,7 @@
                             <input
                                 type="text"
                                 wire:model.blur="softwareVersionNo"
-                                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                class="tsr-input"
                                 placeholder="e.g. v3.2.1"
                                 autocomplete="off"
                             />
@@ -237,7 +180,7 @@
                     </div>
                 </div>
 
-                <div class="rounded-2xl border border-base-300/70 bg-base-100 p-5 shadow-sm">
+                <div class="tsr-group">
                     <div class="flex items-center justify-between gap-2 mb-3">
                         <div class="flex items-center gap-2">
                             <span class="w-6 h-6 rounded-md bg-accent/10 text-accent flex items-center justify-center" aria-hidden="true">
@@ -250,13 +193,13 @@
                             {{ $duration }}
                         </span>
                     </div>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="tsr-field-grid">
                         <label class="form-control w-full">
                             <div class="label py-1"><span class="label-text text-sm font-medium">Login time <span class="text-[10px] font-normal text-base-content/50 ml-1">on-site sign-in</span></span></div>
                             <input
                                 type="datetime-local"
                                 wire:model.live="logInDate"
-                                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                class="tsr-input"
                             />
                         </label>
                         <label class="form-control w-full">
@@ -264,7 +207,7 @@
                             <input
                                 type="datetime-local"
                                 wire:model.live="serviceStartDateTime"
-                                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                class="tsr-input"
                                 required
                             />
                         </label>
@@ -273,7 +216,7 @@
                             <input
                                 type="datetime-local"
                                 wire:model.live="serviceEndDateTime"
-                                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                class="tsr-input"
                                 required
                             />
                         </label>
@@ -282,7 +225,7 @@
                             <input
                                 type="datetime-local"
                                 wire:model.live="logOutDate"
-                                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                class="tsr-input"
                             />
                         </label>
                     </div>
@@ -299,13 +242,13 @@
             {{-- ═════════════════════════════════════════════════════
                  STEP 2 — Status & Work Details
                  ═════════════════════════════════════════════════════ --}}
-            <section x-show="currentStep === 2" x-transition.opacity>
+            <section id="report-step-2" aria-labelledby="report-step-title-2" x-show="currentStep === 2" x-cloak>
                 <div class="mb-4">
-                    <h3 class="text-base font-semibold text-base-content">Work details</h3>
-                    <p class="text-sm text-base-content/60 mt-0.5">Describe the problem and what you did to fix it.</p>
+                    <h2 id="report-step-title-2">Work details</h2>
+                    <p class="tsr-section-note">Describe the problem and what you did to fix it.</p>
                 </div>
 
-                <div class="rounded-2xl border border-base-300/70 bg-base-100 p-5 shadow-sm mb-4">
+                <div class="tsr-group">
                     <div class="flex items-center gap-2 mb-3">
                         <span class="w-6 h-6 rounded-md bg-secondary/10 text-secondary flex items-center justify-center" aria-hidden="true">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -313,17 +256,15 @@
                         <h4 class="text-sm font-semibold text-base-content">Service status</h4>
                     </div>
                     <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Service status">
-                        @foreach ($statusTones as $value => $meta)
+                        @foreach ($statusLabels as $value => $label)
                             <button
                                 type="button"
                                 role="radio"
                                 :aria-checked="(($wire.get('serviceStatus') || 'in_progress') === '{{ $value }}').toString()"
                                 wire:click="$set('serviceStatus', '{{ $value }}')"
-                                class="btn btn-sm gap-1.5 normal-case font-medium"
-                                :class="(($wire.get('serviceStatus') || 'in_progress') === '{{ $value }}') ? 'btn-{{ $meta['tone'] }} btn-active' : 'btn-ghost border border-base-300'"
+                                class="tsr-status"
                             >
-                                <span class="w-1.5 h-1.5 rounded-full {{ $meta['dot'] }}" aria-hidden="true"></span>
-                                {{ $meta['label'] }}
+                                {{ $label }}
                             </button>
                         @endforeach
                     </div>
@@ -331,9 +272,9 @@
 
                 <div class="space-y-3">
                     @foreach ($narratives as $row)
-                        <div class="rounded-2xl border border-base-300/70 bg-base-100 p-5 shadow-sm">
+                        <div class="tsr-group">
                             <div class="flex items-start justify-between gap-2 mb-2">
-                                <label class="flex items-center gap-2 text-sm font-semibold text-base-content">
+                                <label class="flex items-center gap-2 text-sm font-semibold text-base-content" for="report-field-{{ $row['wire'] }}">
                                     @switch($row['icon'])
                                         @case('alert')
                                             <svg class="w-4 h-4 text-error" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M4.93 19h14.14a2 2 0 001.74-3L13.74 4a2 2 0 00-3.48 0L3.19 16a2 2 0 001.74 3z"/></svg>
@@ -363,7 +304,8 @@
                             </div>
                             <textarea
                                 wire:model.live="{{ $row['wire'] }}"
-                                class="textarea textarea-bordered w-full text-sm leading-relaxed bg-base-200/50"
+                                id="report-field-{{ $row['wire'] }}"
+                                class="tsr-input"
                                 rows="3"
                                 maxlength="5000"
                                 placeholder="{{ $row['ph'] }}"
@@ -387,17 +329,17 @@
             {{-- ═════════════════════════════════════════════════════
                  STEP 3 — Signatures
                  ═════════════════════════════════════════════════════ --}}
-            <section x-show="currentStep === 3" x-transition.opacity>
+            <section id="report-step-3" aria-labelledby="report-step-title-3" x-show="currentStep === 3" x-cloak>
                 <div class="mb-4">
-                    <h3 class="text-base font-semibold text-base-content">Signatures</h3>
-                    <p class="text-sm text-base-content/60 mt-0.5">Collect signatures from everyone involved in this service call.</p>
+                    <h2 id="report-step-title-3">Signatures</h2>
+                    <p class="tsr-section-note">Collect signatures from everyone involved in this service call.</p>
                 </div>
 
                 <div class="space-y-3">
                     {{-- TSP signature --}}
-                    <div class="rounded-2xl border border-base-300/70 bg-base-100 p-5 shadow-sm">
+                    <div class="tsr-group">
                         <div class="flex items-center gap-2 mb-3">
-                            <span class="w-7 h-7 rounded-md bg-primary/10 text-primary flex items-center justify-center text-xs font-bold">YOU</span>
+                            <span class="tsr-signatory" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l4 4M5 19l4-1 11-11-3-3L6 15l-1 4Z"/></svg></span>
                             <div>
                                 <div class="text-sm font-semibold text-base-content">Field service engineer</div>
                                 <div class="text-[11px] text-base-content/55">That's you, signing off on the work you performed.</div>
@@ -408,7 +350,7 @@
                             <input
                                 type="text"
                                 wire:model="tspSignatureName"
-                                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                class="tsr-input"
                                 placeholder="{{ $tspName }}"
                             />
                         </label>
@@ -416,21 +358,21 @@
                     </div>
 
                     {{-- Customer signature --}}
-                    <div class="rounded-2xl border border-base-300/70 bg-base-100 p-5 shadow-sm">
+                    <div class="tsr-group">
                         <div class="flex items-center gap-2 mb-3">
-                            <span class="w-7 h-7 rounded-md bg-secondary/10 text-secondary flex items-center justify-center text-xs font-bold">CST</span>
+                            <span class="tsr-signatory" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span>
                             <div>
                                 <div class="text-sm font-semibold text-base-content">Customer</div>
                                 <div class="text-[11px] text-base-content/55">The hospital contact who authorized the work.</div>
                             </div>
                         </div>
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2">
+                        <div class="tsr-field-grid mb-3">
                             <label class="form-control w-full">
                                 <div class="label py-1"><span class="label-text text-sm font-medium">Customer name</span></div>
                                 <input
                                     type="text"
                                     wire:model="customerName"
-                                    class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                    class="tsr-input"
                                     placeholder="Customer's full name"
                                 />
                             </label>
@@ -439,7 +381,7 @@
                                 <input
                                     type="email"
                                     wire:model="customerEmail"
-                                    class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                    class="tsr-input"
                                     placeholder="customer@example.com"
                                 />
                             </label>
@@ -448,21 +390,21 @@
                     </div>
 
                     {{-- BIOMED signature --}}
-                    <div class="rounded-2xl border border-base-300/70 bg-base-100 p-5 shadow-sm">
+                    <div class="tsr-group">
                         <div class="flex items-center gap-2 mb-3">
-                            <span class="w-7 h-7 rounded-md bg-accent/10 text-accent flex items-center justify-center text-xs font-bold">BMD</span>
+                            <span class="tsr-signatory" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
                             <div>
                                 <div class="text-sm font-semibold text-base-content">BIOMED</div>
                                 <div class="text-[11px] text-base-content/55">The on-site biomed contact, if any.</div>
                             </div>
                         </div>
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-2">
+                        <div class="tsr-field-grid mb-3">
                             <label class="form-control w-full">
                                 <div class="label py-1"><span class="label-text text-sm font-medium">Biomed name</span></div>
                                 <input
                                     type="text"
                                     wire:model="biomedName"
-                                    class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                    class="tsr-input"
                                     placeholder="Biomed contact's full name"
                                 />
                             </label>
@@ -471,7 +413,7 @@
                                 <input
                                     type="email"
                                     wire:model="biomedEmail"
-                                    class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full"
+                                    class="tsr-input"
                                     placeholder="biomed@example.com"
                                 />
                             </label>
@@ -486,7 +428,7 @@
                     $availableTspsJson = json_encode($availableTsps, JSON_THROW_ON_ERROR);
                 @endphp
                 <div
-                    class="mt-4 rounded-2xl border border-base-300/70 bg-base-100 p-5 shadow-sm"
+                    class="tsr-group"
                     x-data='{
                         search: "",
                         open: false,
@@ -580,8 +522,9 @@
                                     type="text"
                                     x-model="search"
                                     @focus="open = true"
-                                    placeholder="Search technicians by name, role, or Monday ID…"
-                                    class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 w-full pl-7"
+                                    aria-label="Search technicians"
+                                    placeholder="Search by name, role, or Monday ID"
+                                    class="tsr-input tsr-search"
                                     autocomplete="off"
                                 />
                             </div>
@@ -651,10 +594,10 @@
         </div>
 
         {{-- ───────────────────── Sticky footer (nav + sync) ───────────────────── --}}
-        <div class="sticky bottom-0 bg-base-100 border-t border-base-300/70 px-5 py-3 flex flex-wrap items-center gap-2 z-10">
+        <div class="tsr-actions">
             <button
                 type="button"
-                class="btn btn-ghost btn-sm gap-1.5"
+                class="tsr-button tsr-button--secondary"
                 x-show="currentStep > 1"
                 x-cloak
                 @click="goToStep(currentStep - 1)"
@@ -663,19 +606,16 @@
                 Back
             </button>
 
-            <div class="flex-1 flex items-center gap-2 text-[11px] text-base-content/55 min-w-0">
+            <div class="tsr-autosave">
                 <span x-show="lastSyncedAt" x-cloak>
                     Last synced: <span x-text="lastSyncedHuman"></span>
                 </span>
-                <span x-show="_draftAvailable" x-cloak class="inline-flex items-center gap-1">
-                    <span aria-hidden="true">💾</span>
-                    Auto-saving your work
-                </span>
+                <span x-show="_draftAvailable" x-cloak>Auto-saving your work</span>
             </div>
 
             <button
                 type="button"
-                class="btn btn-ghost btn-sm gap-1.5"
+                class="tsr-button tsr-button--secondary"
                 x-show="(pending > 0 || error > 0) && !syncInFlight"
                 x-cloak
                 @click="manualSync()"
@@ -686,7 +626,7 @@
 
             <button
                 type="button"
-                class="btn btn-primary btn-sm h-11 px-5 gap-1.5"
+                class="tsr-button tsr-button--primary"
                 x-show="currentStep < 3"
                 x-cloak
                 @click="goToStep(currentStep + 1)"
@@ -697,15 +637,17 @@
 
             <button
                 type="submit"
-                class="btn btn-primary btn-sm h-11 px-5 gap-1.5"
+                class="tsr-button tsr-button--primary"
                 x-show="currentStep === 3"
                 x-cloak
                 wire:loading.attr="disabled"
                 wire:target="submit"
             >
                 <span wire:loading.remove wire:target="submit">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                    Submit report
+                    <span class="inline-flex items-center gap-2">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        Submit report
+                    </span>
                 </span>
                 <span wire:loading wire:target="submit" class="inline-flex items-center gap-1.5">
                     <span class="loading loading-spinner loading-xs"></span>
@@ -715,10 +657,7 @@
         </div>
     </form>
 
-    {{-- Branded slow-submit overlay. Appears only when the submit
-         takes longer than a beat (delay.longest) — quick saves just
-         flash the button spinner. Covers the modal so a slow Monday
-         drain can't be double-submitted. --}}
+    {{-- The full-page save indicator appears during slower submissions. --}}
     <div wire:loading.delay.longest.flex wire:target="submit"
          style="display: none;"
          class="fixed inset-0 z-[60] items-center justify-center bg-base-300/60 backdrop-blur-sm"
@@ -747,20 +686,6 @@
                 window.__tsrStatusUrl = @json(route('tsp.tickets.tsr.status', ['id' => $ticketNumber]));
                 window.__tsrStoreUrl  = @json(route('tsp.tickets.service-report.store', ['id' => $ticketNumber]));
             </script>
-            <style>
-                /* The form lives inside a Breeze x-modal so we
-                   need a vertical scroll boundary that is the modal
-                   panel (not the window). The modal panel already
-                   has max-h-[calc(100vh-4rem)] and overflow-y-auto,
-                   so the page just works as-is - we only need to
-                   add a touch of margin so the inner steps breathe. */
-                .tsr-form { margin: 0 -.25rem; }
-                .tsr-form .signature-pad__canvas {
-                    background: #fff;
-                    border-color: oklch(var(--bc) / 0.2);
-                }
-                [x-cloak] { display: none !important; }
-            </style>
             <script>
                 // ----------------------------------------------------------------
                 //  tsrForm — Alpine component wrapping the Livewire TSR form.
@@ -1335,18 +1260,6 @@
                         },
 
                         // ─── Sync-state computed pill ───
-                        get syncPillClass() {
-                            // Body uses DaisyUI badge classes via
-                            // :class binding on the header span.
-                            return '';
-                        },
-                        get syncPillIcon() {
-                            if (this.error   > 0)            return '⚠';
-                            if (this.syncing > 0)            return '↻';
-                            if (this.pending > 0)            return '◌';
-                            if (this.synced  > 0)            return '✓';
-                            return '·';
-                        },
                         get syncPillLabel() {
                             if (this.error   > 0)            return this.error   + ' sync failed';
                             if (this.syncing > 0)            return 'Syncing to Monday…';
