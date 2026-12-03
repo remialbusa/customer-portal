@@ -261,7 +261,7 @@ new class extends Component
                 </div>
             @empty
                 <div class="rounded-xl border border-dashed border-base-300 bg-base-200/40 px-4 py-6 text-center">
-                    <p class="text-sm text-base-content/70">No machines saved yet.</p>
+                    <p class="profile-machine-empty text-sm text-base-content/70">No machines saved yet</p>
                     <p class="mt-1 text-xs text-base-content/50">Add your first machine below — you can save as many as you need.</p>
                 </div>
             @endforelse
@@ -285,7 +285,7 @@ new class extends Component
         @endif
 
         {{-- ─── Add / Edit form ─── --}}
-        <div class="rounded-xl border border-base-300/70 bg-base-200/50 px-4 py-4 mt-4">
+        <div class="profile-machine-form rounded-xl border border-base-300/70 bg-base-200/50 px-4 py-4 mt-4">
             <div class="flex items-center justify-between">
                 <h3 class="text-sm font-semibold text-base-content">
                     {{ $editingId ? 'Edit machine' : 'Add a machine' }}
@@ -324,35 +324,40 @@ new class extends Component
                 </div>
 
                 <div>
-                    <x-input-label for="machine-serial" value="Serial number" />
+                    <x-input-label for="machine-serial" value="Serial number (optional)" />
                     <x-text-input wire:model="serial_number" id="machine-serial" type="text" maxlength="120"
                                    class="mt-1 block w-full"
                                    placeholder="(optional)" />
                     <x-input-error class="mt-2" :messages="$errors->get('serial_number')" />
                 </div>
 
-                <div>
-                    <x-input-label for="machine-installation" value="Installation date" />
-                    <x-text-input wire:model="installation_date" id="machine-installation" type="date"
-                                   class="mt-1 block w-full" />
-                    <x-input-error class="mt-2" :messages="$errors->get('installation_date')" />
-                </div>
+                <details class="sm:col-span-2 profile-machine-details" @if ($editingId || $errors->has('installation_date') || $errors->has('notes') || $errors->has('is_primary')) open @endif>
+                    <summary>Optional machine details</summary>
+                    <div class="mt-4 space-y-4">
+                        <div>
+                            <x-input-label for="machine-installation" value="Installation date" />
+                            <x-text-input wire:model="installation_date" id="machine-installation" type="date"
+                                          class="mt-1 block w-full" />
+                            <x-input-error class="mt-2" :messages="$errors->get('installation_date')" />
+                        </div>
+
+                        <div>
+                            <x-input-label for="machine-notes" value="Notes" />
+                            <textarea wire:model="notes" id="machine-notes" rows="2" maxlength="1000"
+                                      class="textarea textarea-bordered mt-1 block w-full text-sm focus:outline-none focus:border-primary"
+                                      placeholder="Location, accessories, anything the technician should know."></textarea>
+                            <x-input-error class="mt-2" :messages="$errors->get('notes')" />
+                        </div>
+
+                        <label class="inline-flex items-center gap-2 text-sm text-base-content/80 cursor-pointer">
+                            <input type="checkbox" wire:model="is_primary" class="checkbox checkbox-secondary checkbox-sm">
+                            Mark as primary machine
+                        </label>
+                        <x-input-error class="mt-2" :messages="$errors->get('is_primary')" />
+                    </div>
+                </details>
 
                 <div class="sm:col-span-2">
-                    <x-input-label for="machine-notes" value="Notes" />
-                    <textarea wire:model="notes" id="machine-notes" rows="2" maxlength="1000"
-                              class="textarea textarea-bordered mt-1 block w-full text-sm focus:outline-none focus:border-primary"
-                              placeholder="Location, accessories, anything the technician should know."></textarea>
-                    <x-input-error class="mt-2" :messages="$errors->get('notes')" />
-                </div>
-
-                <div class="sm:col-span-2 flex items-center justify-between">
-                    <label class="inline-flex items-center gap-2 text-sm text-base-content/80 cursor-pointer">
-                        <input type="checkbox" wire:model="is_primary"
-                               class="checkbox checkbox-secondary checkbox-sm">
-                        Mark as primary machine
-                    </label>
-
                     <button type="submit"
                             class="btn btn-primary btn-sm gap-1">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>

@@ -40,7 +40,7 @@ new class extends Component
 
 <section class="space-y-6">
     <x-ui.card
-        title="Update password"
+        :title="(auth()->user()->isCustomer() || auth()->user()->isTsp()) ? 'Password' : 'Update password'"
         subtitle="Use a long, random password to keep your account safe. We never share it with anyone."
         padding="p-6"
     >
@@ -70,7 +70,7 @@ new class extends Component
             </div>
 
             <div class="flex items-center gap-4">
-                <x-primary-button>{{ __('Save') }}</x-primary-button>
+                <x-primary-button>{{ (auth()->user()->isCustomer() || auth()->user()->isTsp()) ? __('Update password') : __('Save') }}</x-primary-button>
 
                 <x-action-message class="me-3" on="password-updated">
                     {{ __('Saved.') }}
