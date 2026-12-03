@@ -132,7 +132,7 @@ new class extends Component
                                         if (node.dataset.mine === '1') continue;
                                         if (! this.open) {
                                             this.unread++;
-                                            this.pulse();
+                                            this.pulseToggle();
                                         }
                                     }
                                 }
@@ -141,17 +141,22 @@ new class extends Component
                         observer.observe(log, { childList: true });
                     },
                     toggle() {
-                        this.open = ! this.open;
-                        if (this.open) {
-                            this.unread = 0;
-                            // Scroll the log to the bottom when the
-                            // popover is opened so the latest message
-                            // is visible.
-                            this.$nextTick(() => {
-                                const log = document.getElementById(`chat-log-${this.ticketId}`);
-                                if (log) log.scrollTop = log.scrollHeight;
-                            });
+                        const dialog = this.$refs.panel;
+                        if (dialog.open) {
+                            dialog.close();
+                            return;
                         }
+                        dialog.showModal();
+                        this.open = true;
+                        this.unread = 0;
+                        this.$nextTick(() => {
+                            const log = document.getElementById('chat-log-' + this.ticketId);
+                            if (log) log.scrollTop = log.scrollHeight;
+                        });
+                    },
+                    afterClose() {
+                        this.open = false;
+                        this.$refs.trigger.focus();
                     },
                     pulse: false,
                     pulseToggle() {
@@ -166,37 +171,31 @@ new class extends Component
 
 <div
     x-data="chatBubble({ ticketId: @js($ticketId), initialCount: 0 })"
-    class="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3"
-    style="font-family: inherit;"
+    class="workspace-chat-bubble"
 >
-    {{-- ───── Floating panel (visible when open) ───── --}}
-    <div
-        x-show="open"
-        x-cloak
-        x-transition:enter="transition ease-out duration-200"
-        x-transition:enter-start="opacity-0 translate-y-2 scale-95"
-        x-transition:enter-end="opacity-100 translate-y-0 scale-100"
-        x-transition:leave="transition ease-in duration-150"
-        x-transition:leave-start="opacity-100 translate-y-0 scale-100"
-        x-transition:leave-end="opacity-0 translate-y-2 scale-95"
-        class="w-[360px] max-w-[calc(100vw-2.5rem)] h-[520px] max-h-[calc(100vh-6rem)] bg-base-100 rounded-2xl shadow-2xl border border-base-300/70 flex flex-col overflow-hidden"
+    <dialog
+        x-ref="panel"
+        @close="afterClose()"
+        class="workspace-chat-dialog"
+        id="workspace-chat-{{ $ticketId }}"
+        aria-labelledby="workspace-chat-title-{{ $ticketId }}"
     >
         {{-- Panel header --}}
-        <div class="px-4 py-3 bg-primary text-primary-content flex items-center justify-between flex-shrink-0">
+        <div class="workspace-chat-header">
             <div class="flex items-center gap-2">
                 <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                 </div>
                 <div>
-                    <div class="text-sm font-semibold leading-tight">Chat with our support team</div>
+                    <h2 id="workspace-chat-title-{{ $ticketId }}">Chat with support</h2>
                     <div class="text-[11px] text-primary-content/80">{{ $ticketName ?: ('Ticket #' . $ticketId) }}</div>
                 </div>
             </div>
             <button
                 type="button"
                 @click="toggle()"
-                class="text-primary-content/80 hover:text-primary-content p-1 rounded transition"
-                aria-label="Close chat"
+                class="workspace-chat-close"
+                aria-label="Close chat" autofocus
             >
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
@@ -230,7 +229,7 @@ new class extends Component
             </div>
             <div
                 id="chat-log-{{ $ticketId }}"
-                class="flex-1 overflow-y-auto px-3 py-3 space-y-2 min-h-0"
+                class="workspace-chat-log flex-1 overflow-y-auto px-3 py-3 space-y-2 min-h-0"
             >
                 @forelse ($messages as $msg)
                     <div data-server-id="{{ $msg['id'] }}" data-mine="{{ $msg['mine'] ? '1' : '0' }}" class="flex {{ $msg['mine'] ? 'justify-end' : 'justify-start' }}">
@@ -286,30 +285,35 @@ new class extends Component
                     <input
                         type="text"
                         wire:model="body"
+                        aria-label="Message"
                         placeholder="Type a message…"
                         maxlength="2000"
                         autocomplete="off"
-                        class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 flex-1 focus:outline-none focus:border-primary"
+                        class="input input-bordered min-w-0 h-11 bg-base-100 flex-1"
                     >
                     <button
                         type="submit"
                         wire:loading.attr="disabled"
-                        class="btn btn-primary btn-sm h-9 px-4"
+                        class="btn workspace-primary h-11 px-4"
                     >
                         Send
                     </button>
                 </form>
             @endif
         </div>
-    </div>
+    </dialog>
 
     {{-- ───── Floating action button (FAB) ───── --}}
     <button
         type="button"
         @click="toggle()"
         :class="pulse ? 'animate-bounce' : ''"
-        class="relative w-14 h-14 rounded-full bg-primary text-primary-content shadow-lg hover:opacity-90 focus:outline-none focus:ring-4 focus:ring-primary/30 transition flex items-center justify-center"
+        class="workspace-chat-trigger"
+        x-ref="trigger"
         aria-label="Open chat with support"
+        aria-haspopup="dialog"
+        aria-controls="workspace-chat-{{ $ticketId }}"
+        :aria-expanded="open.toString()"
     >
         {{-- Chat icon when closed --}}
         <svg x-show="!open" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">

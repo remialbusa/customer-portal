@@ -59,6 +59,7 @@ window.internalNotesPanel = function ({ ticketId, currentUserName, currentUserRo
                 }
 
                 const echo = window.echo();
+                if (!echo) return;
 
                 // Module-level registry: even if a second Alpine
                 // instance on the same page tries to subscribe to

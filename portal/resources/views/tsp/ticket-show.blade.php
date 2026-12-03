@@ -1,13 +1,14 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div class="workspace-heading workspace-heading--ticket">
             <div class="min-w-0">
-                <p class="text-[11px] font-medium uppercase tracking-wider text-base-content/50">
+                <p class="workspace-kicker">
                     Service request
                 </p>
-                <h2 class="font-bold text-3xl text-base-content leading-tight mt-1 truncate">
-                    {{ $ticket['name'] ?: ('Ticket #' . $ticket['id']) }}@if(!empty($ticket['column_values']['text_mm5c1w5n']['text'])) &mdash; {{ $ticket['column_values']['text_mm5c1w5n']['text'] }}@endif
-                </h2>
+                <h1>{{ $ticket['name'] ?: ('Ticket #' . $ticket['id']) }}</h1>
+                @if(!empty($ticket['column_values']['text_mm5c1w5n']['text']))
+                    <p class="workspace-ticket-subtitle">{{ $ticket['column_values']['text_mm5c1w5n']['text'] }}</p>
+                @endif
             </div>
             <a href="{{ route('tsp.dashboard') }}" class="btn btn-ghost btn-sm gap-1.5 shrink-0">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
@@ -51,7 +52,7 @@
         };
     @endphp
 
-    <div class="py-2">
+    <div class="service-workspace service-workspace--ticket py-2">
         <div class="max-w-7xl mx-auto sm:px-4 lg:px-6 space-y-6">
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -271,7 +272,7 @@
                         || str_contains($ticketStatusLower, 'done')
                         || str_contains($ticketStatusLower, 'complete');
                 @endphp
-                <div class="lg:col-span-2">
+                <div class="lg:col-span-2 workspace-staff-chat">
                     <livewire:chat-panel
                         :ticket-id="$ticket['id']"
                         :ticket-name="$ticket['name'] ?? null"

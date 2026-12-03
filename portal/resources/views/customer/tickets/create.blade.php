@@ -1,13 +1,13 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div class="workspace-heading workspace-heading--ticket">
             <div>
-                <p class="text-[11px] font-medium uppercase tracking-wider text-base-content/50">
+                <p class="workspace-kicker">
                     New service request
                 </p>
-                <h2 class="font-bold text-3xl text-base-content leading-tight mt-1">
+                <h1>
                     Tell us what's happening
-                </h2>
+                </h1>
                 <p class="text-sm text-base-content/60 mt-1.5">
                     Our team will take it from there. We usually reply within a few hours during business days.
                 </p>
@@ -19,7 +19,7 @@
         </div>
     </x-slot>
 
-    <div class="py-2">
+    <div class="service-workspace service-workspace--request py-2">
         <div class="max-w-3xl mx-auto sm:px-6 lg:px-8">
 
             {{-- ───── Existing-ticket warning ───── --}}
@@ -97,33 +97,12 @@
             <form method="POST" action="{{ route('tickets.store') }}" class="space-y-5">
                 @csrf
 
-                {{-- ───── Account info card ───── --}}
-                <x-ui.card padding="p-5">
-                    <div class="flex items-center gap-4">
-                        <div class="flex-shrink-0 w-12 h-12 rounded-full bg-primary text-primary-content flex items-center justify-center text-lg font-semibold">
-                            {{ strtoupper(substr($user->name, 0, 1)) }}
-                        </div>
-                        <div class="flex-1 min-w-0">
-                            <div class="text-sm font-semibold text-base-content">{{ $user->name }}</div>
-                            <div class="text-xs text-base-content/60 flex flex-wrap items-center gap-x-2 mt-0.5">
-                                <span>{{ $user->account_name ?: 'Account not set' }}</span>
-                                @if($user->branch)
-                                    <span class="text-base-content/30">·</span>
-                                    <span>{{ $user->branch }}</span>
-                                @endif
-                                <span class="text-base-content/30">·</span>
-                                <span>{{ $user->email }}</span>
-                            </div>
-                        </div>
-                    </div>
-                </x-ui.card>
-
                 {{-- ───── Machine selector ─────
                      If the customer has registered machines, show a
                      dropdown of their machines. Otherwise fall back
                      to the free-text brand/model picker. --}}
                 <x-ui.card padding="p-0"
-                    title="Affected equipment"
+                    title="1. Equipment"
                     subtitle="Select the machine that needs service, or describe it manually."
                 >
                     <x-slot:icon>
@@ -134,7 +113,7 @@
                     <div class="px-5 py-4">
                         @if ($machines->isNotEmpty())
                             {{-- Customer has registered machines — show dropdown --}}
-                            <div x-data="{ machineId: '{{ old('machine_id', '') }}', showManual: {{ old('machine_id') ? 'false' : 'true' }} }">
+                            <div x-data="{ machineId: @js(old('machine_id', '')), showManual: @js(!old('machine_id')) }">
                                 <label class="block text-sm font-medium text-base-content mb-2">Your registered equipment</label>
                                 <div class="space-y-2">
                                     @foreach ($machines as $machine)
@@ -171,7 +150,7 @@
                                                x-model="machineId"
                                                @change="showManual = true"
                                                class="radio radio-primary radio-sm"
-                                               @checked(!old('machine_id') && $machines->isEmpty())>
+                                               @checked(!old('machine_id'))>
                                         <div class="flex-1 min-w-0">
                                             <div class="text-sm font-medium text-base-content/80">Different machine (enter manually)</div>
                                         </div>
@@ -260,7 +239,7 @@
 
                 {{-- ───── Request details ───── --}}
                 <x-ui.card padding="p-0"
-                    title="Request details"
+                    title="2. What happened?"
                 >
                     <x-slot:icon>
                         <span aria-hidden="true" class="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -294,26 +273,29 @@
                             <p class="mt-1 text-xs text-base-content/50">Be as specific as you can — our technicians will read this first.</p>
                         </div>
 
-                        <div>
-                            <label for="request_type" class="block text-[13px] font-semibold text-base-content mb-1">
-                                Request type <span class="text-error">*</span>
-                            </label>
-                            <select name="request_type" id="request_type" required
-                                    class="select select-bordered h-9 text-[13px] bg-base-200/50 w-full @error('request_type') select-error @enderror">
-                                <option value="">Select type…</option>
-                                @foreach($requestTypes as $rt)
-                                    <option value="{{ $rt }}" @selected(old('request_type') === $rt)>{{ $rt }}</option>
-                                @endforeach
-                            </select>
-                            @error('request_type')
-                                <p class="mt-1 text-xs text-error">{{ $message }}</p>
-                            @enderror
-                        </div>
                     </div>
                 </x-ui.card>
 
+                <x-ui.card padding="p-0" title="3. How urgent is it?">
+                    <fieldset class="px-5 pb-5">
+                        <legend class="sr-only">Choose a request type</legend>
+                        <div class="workspace-request-options">
+                            @foreach ($requestTypes as $type)
+                                <label>
+                                    <input type="radio" name="request_type" value="{{ $type }}"
+                                           @checked(old('request_type') === $type) required>
+                                    <span>{{ $type }}</span>
+                                </label>
+                            @endforeach
+                        </div>
+                        @error('request_type')
+                            <p class="mt-2 text-sm text-error">{{ $message }}</p>
+                        @enderror
+                    </fieldset>
+                </x-ui.card>
+
                 {{-- ───── Submit ───── --}}
-                <div class="flex items-center justify-end gap-3 pt-2">
+                <div class="workspace-request-actions flex flex-wrap items-center justify-end gap-3 pt-2">
                     <a href="{{ route('dashboard') }}" class="btn btn-ghost h-11 px-5">
                         Cancel
                     </a>

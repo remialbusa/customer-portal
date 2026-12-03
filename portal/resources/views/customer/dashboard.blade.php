@@ -1,41 +1,32 @@
-{{-- =============================================================
-     Customer dashboard — Figma "Customer portal - All-in-One" frame.
-     Layout: welcome header, 5 stat cards, ticket table panel with
-     tabs/filters/pagination, right column (recent activity, quick
-     actions, help banner). Primary actions use the portal navy.
-     Ticket data arrives as JSON; filtering/sorting/pagination are
-     client-side (ticketFilter Alpine factory, resources/js).
-     ============================================================= --}}
 <x-app-layout>
+    <x-slot:documentTitle>Service overview</x-slot:documentTitle>
     @php
-        $firstName = explode(' ', (string) ($user->name ?? 'there'))[0];
-        $account = $user->account_name ?: 'Customer';
+        $firstName = explode(' ', trim((string) ($user->name ?? 'there')))[0];
+        $hour = now()->hour;
+        $greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening');
     @endphp
 
-    {{-- ── Page header ── --}}
-    <x-slot name="header">
-        <div class="animate-enter flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+    <div class="service-workspace service-workspace--dashboard">
+        <section class="workspace-heading" aria-labelledby="customer-heading">
             <div>
-                <p class="text-[11px] font-medium uppercase tracking-wider text-base-content/50">
-                    {{ $account }}
-                </p>
-                <h2 class="font-bold text-3xl text-base-content leading-tight mt-1">
-                    Welcome back, {{ $firstName }}!
-                </h2>
-                <p class="text-sm text-base-content/60 mt-1.5">
-                    Here's your support ticket overview for {{ $account }}.
-                </p>
+                <p class="workspace-kicker">{{ $user->account_name ?: 'Your laboratory' }}</p>
+                <h1 id="customer-heading">{{ $greeting }}, <em>{{ $firstName }}.</em></h1>
+                @unless (!empty($mondayUnreachable))
+                    <p class="workspace-status-overview">
+                        <span><strong>{{ $stats['open'] }}</strong> open</span>
+                        <span><strong>{{ $stats['in_progress'] }}</strong> in progress</span>
+                        <span><strong>{{ $stats['awaiting'] }}</strong> awaiting info</span>
+                        <span><strong>{{ $stats['resolved'] }}</strong> resolved</span>
+                    </p>
+                @endunless
             </div>
-            <a href="{{ route('tickets.create') }}" class="btn btn-primary gap-2 h-11 px-5 shrink-0">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                New Ticket
-            </a>
-        </div>
-    </x-slot>
+            <div class="workspace-support">
+                <p>Need support?</p>
+                <a href="{{ route('tickets.create') }}" class="btn workspace-primary">New request</a>
+            </div>
+        </section>
 
-    <div class="py-2">
-        <div class="max-w-6xl mx-auto sm:px-4 lg:px-6 space-y-7">
-
+        <div class="space-y-6">
             @if (session('status'))
                 <x-ui.toast type="success" title="All set!">
                     {{ session('status') }}
@@ -53,43 +44,18 @@
                 </div>
             @endif
 
-            {{-- ── Status summary (5 stat cards) ── --}}
-            <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
-                @foreach ([
-                    ['label' => 'Total',       'value' => $stats['total'],       'hint' => 'All time tickets',   'tone' => 'text-base-content'],
-                    ['label' => 'Open',        'value' => $stats['open'],        'hint' => 'Awaiting response',  'tone' => 'text-info'],
-                    ['label' => 'In Progress', 'value' => $stats['in_progress'], 'hint' => 'Being worked on',    'tone' => 'text-warning'],
-                    ['label' => 'Awaiting Info', 'value' => $stats['awaiting'],  'hint' => 'Pending your reply', 'tone' => 'text-accent'],
-                    ['label' => 'Resolved',    'value' => $stats['resolved'],    'hint' => 'Closed tickets',     'tone' => 'text-success'],
-                ] as $card)
-                    <div class="animate-enter rounded-2xl bg-base-100 border border-base-300/70 shadow-sm px-5 py-4" style="animation-delay: {{ 60 + $loop->index * 60 }}ms;">
-                        <div class="flex items-center justify-between">
-                            <p class="text-[10px] font-medium uppercase tracking-wider text-base-content/50">{{ $card['label'] }}</p>
-                            <span class="text-base-content/20 text-sm" aria-hidden="true">›</span>
-                        </div>
-                        <p class="text-[34px] leading-none font-bold {{ $card['tone'] }} mt-2">{{ $card['value'] }}</p>
-                        <p class="text-[11px] text-base-content/50 mt-1.5">{{ $card['hint'] }}</p>
-                    </div>
-                @endforeach
-            </div>
-
             <div x-data="ticketFilter({ tickets: {{ Js::from($ticketsJson) }} })">
                 <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
 
                     {{-- ── Ticket list panel ── --}}
-                    <section class="xl:col-span-2 rounded-2xl bg-base-100 border border-base-300/70 shadow-sm p-6">
-                        <div class="flex items-center justify-between">
-                            <h3 class="text-[15px] font-semibold text-base-content">My Tickets</h3>
-                            <a href="{{ route('tickets.create') }}" class="btn btn-primary btn-sm h-8 px-3.5 text-xs">
-                                + New Ticket
-                            </a>
-                        </div>
+                    <section class="workspace-card xl:col-span-2 p-4 sm:p-6" aria-labelledby="customer-tickets-heading">
+                        <h2 id="customer-tickets-heading" class="workspace-panel-title">My Tickets</h2>
 
                         {{-- Filters row --}}
                         <div class="flex flex-wrap items-center gap-2.5 mt-4">
-                            <div class="relative flex-1 min-w-[160px]">
+                            <div class="relative flex-1 min-w-0 basis-48">
                                 <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-base-content/40 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                                <input type="search" x-model="query" @input="resetPage()" placeholder="Search tickets…"
+                                <input type="search" aria-label="Search tickets" x-model="query" @input="resetPage()" placeholder="Search tickets…"
                                        class="input input-bordered input-sm w-full pl-8 h-9 text-[13px] bg-base-200/50">
                             </div>
 
@@ -136,22 +102,14 @@
                         </div>
 
                         {{-- Tab bar --}}
-                        <div class="flex items-center gap-5 mt-4 border-b border-base-300/70 text-[13px] font-medium" role="tablist">
+                        <div class="workspace-tabs flex flex-wrap items-center gap-x-4 mt-4 border-b border-base-300/70 text-[13px] font-medium" role="group" aria-label="Filter by ticket status">
                             @foreach ([['all', 'All'], ['open', 'Open'], ['in_progress', 'In Progress'], ['awaiting', 'Awaiting Info'], ['resolved', 'Resolved']] as [$bucket, $label])
-                                <button type="button" role="tab"
+                                <button type="button" :aria-pressed="tab === '{{ $bucket }}'"
                                         @click="selectTab('{{ $bucket }}')"
                                         :class="tab === '{{ $bucket }}' ? 'text-primary border-b-2 border-primary -mb-px pb-2.5' : 'text-base-content/50 pb-2.5 hover:text-base-content'">
                                     {{ $label }}
                                 </button>
                             @endforeach
-                        </div>
-
-                        {{-- Table header --}}
-                        <div class="hidden sm:grid grid-cols-[140px_1fr_100px_80px] gap-2 items-center pt-3 pb-2.5 border-b border-base-300/70 text-[11px] font-semibold uppercase tracking-wider text-base-content/50">
-                            <span>Ticket ID</span>
-                            <span>Subject</span>
-                            <span>Status</span>
-                            <span>Priority</span>
                         </div>
 
                         {{-- Empty: no tickets at all --}}
@@ -178,38 +136,30 @@
                             </div>
                         </template>
 
-                        {{-- Rows --}}
                         <template x-if="pagedTickets.length > 0">
-                            <ul role="list" class="divide-y divide-base-300/70">
+                            <ul role="list" class="workspace-ticket-cards">
                                 <template x-for="t in pagedTickets" :key="t.id">
-                                    <li>
-                                        <a :href="`/tickets/${t.id}`"
-                                           class="grid grid-cols-[1fr_auto] sm:grid-cols-[140px_1fr_100px_80px] gap-2 items-center py-3.5 hover:bg-base-200/40 transition group rounded-lg px-1">
-                                            <span class="text-[13px] font-semibold text-primary" x-text="t.name || `#${t.id}`"></span>
-                                            <span class="min-w-0 sm:col-auto">
-                                                <span class="block text-[13px] text-base-content truncate" x-text="t.subject_text || t.name"></span>
-                                                <span class="block text-[11px] text-base-content/50 truncate mt-0.5">
-                                                    <span x-text="t.request_type_text || ''"></span>
-                                                    <template x-if="t.assigned_names && t.assigned_names.length">
-                                                        <span x-text="(t.request_type_text ? ' · ' : '') + t.assigned_names.join(', ')"></span>
-                                                    </template>
-                                                </span>
-                                            </span>
-                                            <span>
-                                                <span class="inline-block rounded-md px-2 py-[3px] text-[11px] font-semibold"
+                                    <li class="min-w-0">
+                                        <a :href="'/tickets/' + t.id" class="workspace-ticket-card">
+                                            <div class="workspace-ticket-card-heading">
+                                                <strong x-text="t.name || '#' + t.id"></strong>
+                                                <span class="workspace-ticket-pill"
                                                       :class="statusPill(t._statusBucket).bg + ' ' + statusPill(t._statusBucket).text"
-                                                      x-text="t.status_text || '—'"></span>
-                                            </span>
-                                            <span>
+                                                      x-text="t.status_text || 'Status unavailable'"></span>
+                                            </div>
+                                            <p class="workspace-ticket-machine" x-show="t.brand || t.model"
+                                               x-text="[t.brand, t.model].filter(Boolean).join(' ')"></p>
+                                            <p class="workspace-ticket-subject" x-show="t.subject_text && t.subject_text !== t.name"
+                                               x-text="t.subject_text"></p>
+                                            <div class="workspace-ticket-card-footer">
+                                                <span x-text="t.request_type_text || ''"></span>
                                                 <template x-if="priorityPill(t.priority_text)">
-                                                    <span class="inline-block rounded-md px-2 py-[3px] text-[11px] font-semibold"
+                                                    <span class="workspace-ticket-pill"
                                                           :class="priorityPill(t.priority_text).bg + ' ' + priorityPill(t.priority_text).text"
                                                           x-text="priorityPill(t.priority_text).label"></span>
                                                 </template>
-                                                <template x-if="! priorityPill(t.priority_text)">
-                                                    <span class="text-base-content/30 text-xs">—</span>
-                                                </template>
-                                            </span>
+                                                <span aria-hidden="true" class="workspace-ticket-arrow">&rarr;</span>
+                                            </div>
                                         </a>
                                     </li>
                                 </template>
@@ -218,12 +168,12 @@
 
                         {{-- Pagination --}}
                         <template x-if="filteredTickets.length > 0">
-                            <div class="flex items-center justify-between pt-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2 pt-4">
                                 <span class="text-xs text-base-content/50">
                                     Showing <span x-text="showingFrom"></span>–<span x-text="showingTo"></span>
                                     of <span x-text="filteredTickets.length"></span> tickets
                                 </span>
-                                <div class="flex items-center gap-1.5" x-show="pageCount > 1">
+                                <div class="flex flex-wrap items-center gap-1.5" x-show="pageCount > 1">
                                     <button type="button" @click="page = Math.max(1, page - 1)" :disabled="page <= 1"
                                             class="btn btn-xs h-8 px-2.5 border-base-300 disabled:opacity-40">← Prev</button>
                                     <template x-for="p in pageCount" :key="p">
@@ -241,7 +191,7 @@
                     {{-- ── Right column ── --}}
                     <div class="space-y-5">
                         {{-- Recent activity (derived from loaded tickets) --}}
-                        <section class="rounded-2xl bg-base-100 border border-base-300/70 shadow-sm p-5">
+                        <section class="workspace-card p-5">
                             <div class="flex items-center justify-between">
                                 <h3 class="text-[15px] font-semibold text-base-content">Recent Activity</h3>
                                 <span class="text-xs text-primary">Latest</span>
@@ -277,7 +227,7 @@
                         </section>
 
                         {{-- Quick actions --}}
-                        <section class="rounded-2xl bg-base-100 border border-base-300/70 shadow-sm p-5">
+                        <section class="workspace-card p-5">
                             <h3 class="text-[15px] font-semibold text-base-content">Quick Actions</h3>
                             <div class="space-y-2 mt-3">
                                 @foreach ([
@@ -300,16 +250,6 @@
                             </div>
                         </section>
 
-                        {{-- Help resources banner (informational, no external link) --}}
-                        <section id="help-resources" class="rounded-2xl bg-[#EEEEFF] p-4 flex items-center gap-3.5">
-                            <span class="w-[38px] h-[38px] rounded-[10px] bg-base-100 flex items-center justify-center shrink-0">
-                                <svg class="w-[17px] h-[17px] text-[#5B5BD6]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
-                            </span>
-                            <span>
-                                <span class="block text-[13px] font-semibold text-base-content">MC BioTechnical Solutions Inc.</span>
-                                <span class="block text-[11px] text-base-content/60">Product updates, setup guides and more.</span>
-                            </span>
-                        </section>
                     </div>
                 </div>
             </div>

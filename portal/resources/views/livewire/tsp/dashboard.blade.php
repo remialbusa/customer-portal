@@ -6,6 +6,7 @@
      testids, and poll/realtime wiring are preserved.
      ============================================================= --}}
 <div wire:poll.20s="pollRefresh" wire:poll.keep-alive
+     class="service-workspace service-workspace--queue"
      x-on:close-transfer-modal.window="document.body.classList.remove('overflow-y-hidden')">
     {{-- pollRefresh runs every 20s (paused while a claim is in
          flight — see Dashboard::pollRefresh). keep-alive keeps
@@ -43,14 +44,12 @@
     @endphp
 
     <x-slot name="header">
-        <div class="animate-enter flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div class="workspace-heading workspace-heading--ticket">
             <div>
-                <p class="text-[11px] font-medium uppercase tracking-wider text-base-content/50">
+                <p class="workspace-kicker">
                     {{ $roleLabel }}
                 </p>
-                <h2 class="font-bold text-3xl text-base-content leading-tight mt-1">
-                    Welcome back, {{ auth()->user()->name }}!
-                </h2>
+                <h1>Service <em>queue.</em></h1>
                 <p class="text-sm text-base-content/60 mt-1.5">
                     @if(auth()->user()->team) {{ auth()->user()->team }} @endif
                     @if(auth()->user()->region) &middot; {{ auth()->user()->region }} @endif
@@ -127,25 +126,18 @@
                 </div>
             @endif
 
-            {{-- ── Status summary (5 stat cards, Figma language) ── --}}
-            <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
+            <dl class="workspace-queue-summary" aria-label="Your ticket counts">
                 @foreach ([
-                    ['label' => 'Total',       'value' => $stats['total'],          'hint' => 'Tickets in your queue', 'tone' => 'text-base-content'],
-                    ['label' => 'Open',        'value' => $stats['open'],           'hint' => 'Awaiting response',     'tone' => 'text-info'],
-                    ['label' => 'In Progress', 'value' => $stats['in_progress'],    'hint' => 'Being worked on',       'tone' => 'text-warning'],
-                    ['label' => 'Awaiting',    'value' => $stats['awaiting_parts'], 'hint' => 'Waiting for parts',     'tone' => 'text-accent'],
-                    ['label' => 'Resolved',    'value' => $stats['resolved'],       'hint' => 'Closed tickets',        'tone' => 'text-success'],
-                ] as $card)
-                    <div class="animate-enter rounded-2xl bg-base-100 border border-base-300/70 shadow-sm px-5 py-4" style="animation-delay: {{ 60 + $loop->index * 60 }}ms;">
-                        <div class="flex items-center justify-between">
-                            <p class="text-[10px] font-medium uppercase tracking-wider text-base-content/50">{{ $card['label'] }}</p>
-                            <span class="text-base-content/20 text-sm" aria-hidden="true">›</span>
-                        </div>
-                        <p class="text-[34px] leading-none font-bold {{ $card['tone'] }} mt-2">{{ $card['value'] }}</p>
-                        <p class="text-[11px] text-base-content/50 mt-1.5">{{ $card['hint'] }}</p>
+                    'Total' => $stats['total'], 'Open' => $stats['open'],
+                    'In progress' => $stats['in_progress'], 'Awaiting parts' => $stats['awaiting_parts'],
+                    'Resolved' => $stats['resolved'],
+                ] as $label => $value)
+                    <div>
+                        <dt>{{ $label }}</dt>
+                        <dd>{{ $value }}</dd>
                     </div>
                 @endforeach
-            </div>
+            </dl>
 
             {{-- ── Incoming transfer requests (conditional) ── --}}
             @if(!empty($incomingTransfers))
@@ -293,8 +285,8 @@
 
                     {{-- ── Available tickets in your region ── --}}
                     @if(!empty($availableTickets))
-                        <section class="rounded-2xl bg-base-100 border border-base-300/70 shadow-sm p-6">
-                            <h3 class="text-[15px] font-semibold text-base-content">Available tickets in your region</h3>
+                        <section class="workspace-card workspace-available p-4 sm:p-6" aria-labelledby="available-tickets-heading">
+                            <h3 id="available-tickets-heading" class="workspace-panel-title">Available tickets in your region</h3>
                             <p class="text-xs text-base-content/50 mt-0.5">Click Claim to review details before accepting a ticket into your queue.</p>
 
                             @if(empty($this->filteredAvailable))
@@ -306,13 +298,7 @@
                                     />
                                 </div>
                             @else
-                                <div class="hidden sm:grid grid-cols-[140px_1fr_100px_80px] gap-2 items-center pt-4 pb-2.5 border-b border-base-300/70 text-[11px] font-semibold uppercase tracking-wider text-base-content/50">
-                                    <span>Ticket ID</span>
-                                    <span>Subject</span>
-                                    <span>Status</span>
-                                    <span class="text-right">Action</span>
-                                </div>
-                                <ul role="list" class="divide-y divide-base-300/70">
+                                <ul role="list" class="workspace-queue-list">
                                     @foreach($this->filteredAvailable as $t)
                                         @php
                                             $aPill = $statusPill((string) ($t['status_text'] ?? ''));
@@ -322,7 +308,7 @@
                                             $aAccount = $t['account_name'] ?? null;
                                         @endphp
                                         <li wire:key="available-{{ $t['id'] }}">
-                                            <div class="grid grid-cols-[1fr_auto] sm:grid-cols-[140px_1fr_100px_80px] gap-2 items-center py-3.5">
+                                            <div class="workspace-queue-row">
                                                 <span class="text-[13px] font-semibold text-primary">{{ $t['name'] ?: ('#' . $t['id']) }}</span>
                                                 <span class="min-w-0">
                                                     <span class="block text-[13px] text-base-content truncate">{{ $t['subject_text'] ?: $t['name'] }}</span>
@@ -361,8 +347,8 @@
                     @endif
 
                     {{-- ── My tickets ── --}}
-                    <section class="rounded-2xl bg-base-100 border border-base-300/70 shadow-sm p-6">
-                        <h3 class="text-[15px] font-semibold text-base-content">My tickets</h3>
+                    <section class="workspace-card p-4 sm:p-6" aria-labelledby="my-tickets-heading">
+                        <h3 id="my-tickets-heading" class="workspace-panel-title">My tickets</h3>
                         <p class="text-xs text-base-content/50 mt-0.5">From Monday.com · cached 30s</p>
 
                         @php $hasMyTickets = !empty($myTickets); @endphp
@@ -389,13 +375,7 @@
                                     $pendingTransferByTicket[$pt['monday_ticket_id']] = $pt;
                                 }
                             @endphp
-                            <div class="hidden sm:grid grid-cols-[140px_1fr_100px_80px] gap-2 items-center pt-4 pb-2.5 border-b border-base-300/70 text-[11px] font-semibold uppercase tracking-wider text-base-content/50">
-                                <span>Ticket ID</span>
-                                <span>Subject</span>
-                                <span>Status</span>
-                                <span class="text-right">Action</span>
-                            </div>
-                            <ul role="list" class="divide-y divide-base-300/70">
+                            <ul role="list" class="workspace-queue-list">
                                 @foreach($this->filteredMyTickets as $t)
                                     @php
                                         $mPill = $statusPill((string) ($t['status_text'] ?? ''));
@@ -421,9 +401,9 @@
                                             || str_contains($statusLower, 'complete');
                                     @endphp
                                     <li wire:key="mine-{{ $t['id'] }}">
-                                        <div class="grid grid-cols-[1fr_auto] sm:grid-cols-[140px_1fr_100px_80px] gap-2 items-center py-3.5">
+                                        <div class="workspace-queue-row">
                                             <a href="{{ route('tsp.tickets.show', $t['id']) }}"
-                                               class="text-[13px] font-semibold text-primary hover:underline truncate">
+                                               class="workspace-ticket-reference">
                                                 {{ $t['name'] ?: ('#' . $t['id']) }}
                                             </a>
                                             <span class="min-w-0">
