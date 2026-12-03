@@ -61,7 +61,7 @@
             <livewire:profile.update-profile-information-form />
             <livewire:profile.update-password-form />
             @if ($isCustomer)
-                <div class="profile-machines"><livewire:profile.manage-machines-form /></div>
+                <div id="my-machines" class="profile-machines"><livewire:profile.manage-machines-form /></div>
             @endif
             <div class="profile-account-access">
                 @include('profile.partials.request-deletion-card')

@@ -15,7 +15,7 @@
     ]
   },
   "resources/css/app.css": {
-    "file": "assets/app-BQuu4kRz.css",
+    "file": "assets/app-Cl2ec1i2.css",
     "name": "app",
     "names": [
       "app.css"
@@ -39,6 +39,15 @@
       "landing.css"
     ],
     "src": "resources/css/landing.css",
+    "isEntry": true
+  },
+  "resources/css/workspace.css": {
+    "file": "assets/workspace-C_6lLWsu.css",
+    "name": "workspace",
+    "names": [
+      "workspace.css"
+    ],
+    "src": "resources/css/workspace.css",
     "isEntry": true
   },
   "resources/js/app.js": {

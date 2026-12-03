@@ -198,7 +198,7 @@ new class extends Component
                 placeholder="Type a message…"
                 maxlength="2000"
                 autocomplete="off"
-                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 flex-1 focus:outline-none focus:border-primary"
+                class="input input-bordered input-sm h-9 text-[13px] bg-base-200/50 min-w-0 flex-1 focus:outline-none focus:border-primary"
             >
             <button
                 type="submit"

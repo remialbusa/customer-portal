@@ -94,13 +94,33 @@
                 </x-ui.toast>
             @endif
 
-            <form method="POST" action="{{ route('tickets.store') }}" class="space-y-5">
+            <form method="POST" action="{{ route('tickets.store') }}" class="space-y-5 workspace-request-flow"
+                  x-data="{
+                      step: {{ $errors->hasAny(['subject', 'description']) ? 2 : ($errors->has('request_type') ? 3 : 1) }},
+                      goTo(next) {
+                          this.step = next;
+                          this.$nextTick(() => this.$root.querySelector('[data-request-step=&quot;' + next + '&quot;]').focus());
+                      },
+                      advance() {
+                          const fields = this.$root.querySelectorAll('[data-request-step=&quot;' + this.step + '&quot;] [required]');
+                          const invalid = Array.from(fields).find(field => !field.validity.valid);
+                          if (invalid) { invalid.reportValidity(); return; }
+                          this.goTo(this.step + 1);
+                      }
+                  }"
+                  @keydown.enter="if (step < 3 && $event.target.matches('input:not([type=radio])')) { $event.preventDefault(); advance(); }">
+                <ol class="workspace-request-steps" aria-label="Request progress" x-cloak>
+                    @foreach ([1 => 'Equipment', 2 => 'Details', 3 => 'Urgency'] as $number => $label)
+                        <li :aria-current="step === {{ $number }} ? 'step' : null"><span>{{ $number }}</span>{{ $label }}</li>
+                    @endforeach
+                </ol>
                 @csrf
 
                 {{-- ───── Machine selector ─────
                      If the customer has registered machines, show a
                      dropdown of their machines. Otherwise fall back
                      to the free-text brand/model picker. --}}
+                <section data-request-step="1" tabindex="-1" aria-label="Equipment" x-show="step === 1">
                 <x-ui.card padding="p-0"
                     title="1. Equipment"
                     subtitle="Select the machine that needs service, or describe it manually."
@@ -238,6 +258,8 @@
                 </x-ui.card>
 
                 {{-- ───── Request details ───── --}}
+                </section>
+                <section data-request-step="2" tabindex="-1" aria-label="Request details" x-show="step === 2">
                 <x-ui.card padding="p-0"
                     title="2. What happened?"
                 >
@@ -276,6 +298,8 @@
                     </div>
                 </x-ui.card>
 
+                </section>
+                <section data-request-step="3" tabindex="-1" aria-label="Request urgency" x-show="step === 3">
                 <x-ui.card padding="p-0" title="3. How urgent is it?">
                     <fieldset class="px-5 pb-5">
                         <legend class="sr-only">Choose a request type</legend>
@@ -293,13 +317,16 @@
                         @enderror
                     </fieldset>
                 </x-ui.card>
+                </section>
 
                 {{-- ───── Submit ───── --}}
                 <div class="workspace-request-actions flex flex-wrap items-center justify-end gap-3 pt-2">
                     <a href="{{ route('dashboard') }}" class="btn btn-ghost h-11 px-5">
                         Cancel
                     </a>
-                    <button type="submit" class="btn btn-primary gap-2 h-11 px-5">
+                    <button type="button" class="ws-btn ws-btn--plain" x-show="step > 1" x-cloak @click="goTo(step - 1)">Back</button>
+                    <button type="button" class="ws-btn ws-btn--green" x-show="step < 3" x-cloak @click="advance()">Continue &rarr;</button>
+                    <button type="submit" class="btn btn-primary gap-2 h-11 px-5" x-show="step === 3">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
                         Submit request
                     </button>

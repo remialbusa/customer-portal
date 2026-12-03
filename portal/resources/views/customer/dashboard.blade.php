@@ -6,27 +6,24 @@
         $greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening');
     @endphp
 
-    <div class="service-workspace service-workspace--dashboard">
-        <section class="workspace-heading" aria-labelledby="customer-heading">
-            <div>
-                <p class="workspace-kicker">{{ $user->account_name ?: 'Your laboratory' }}</p>
-                <h1 id="customer-heading">{{ $greeting }}, <em>{{ $firstName }}.</em></h1>
-                @unless (!empty($mondayUnreachable))
-                    <p class="workspace-status-overview">
-                        <span><strong>{{ $stats['open'] }}</strong> open</span>
-                        <span><strong>{{ $stats['in_progress'] }}</strong> in progress</span>
-                        <span><strong>{{ $stats['awaiting'] }}</strong> awaiting info</span>
-                        <span><strong>{{ $stats['resolved'] }}</strong> resolved</span>
-                    </p>
-                @endunless
-            </div>
-            <div class="workspace-support">
-                <p>Need support?</p>
-                <a href="{{ route('tickets.create') }}" class="btn workspace-primary">New request</a>
-            </div>
-        </section>
+    <section class="ws-hero" aria-labelledby="customer-heading">
+        <div class="ws-hero-copy">
+            <span class="ws-eb">{{ $user->account_name ?: 'Your laboratory' }}</span>
+            <h1 id="customer-heading" class="ws-greeting">{{ $greeting }}, <em>{{ $firstName }}.</em></h1>
+            @unless (!empty($mondayUnreachable))
+                <p class="ws-hero-sub">Here's where things stand: <strong>{{ $stats['open'] }}</strong> waiting for us,
+                    <strong>{{ $stats['in_progress'] + $stats['awaiting'] }}</strong> in progress and
+                    <strong>{{ $stats['resolved'] }}</strong> done.</p>
+            @endunless
+        </div>
+        <div class="ws-cta-side ws-cta-side--customer">
+            <span class="ws-hand">Need support?</span>
+            <a class="ws-btn ws-btn--green workspace-hero-action" href="{{ route('tickets.create') }}">New request &rarr;</a>
+        </div>
+    </section>
 
-        <div class="space-y-6">
+    <div class="ws-band" id="my-tickets">
+        <div class="ws-wrap space-y-6">
             @if (session('status'))
                 <x-ui.toast type="success" title="All set!">
                     {{ session('status') }}
@@ -137,29 +134,24 @@
                         </template>
 
                         <template x-if="pagedTickets.length > 0">
-                            <ul role="list" class="workspace-ticket-cards">
+                            <ul role="list" class="ws-cards ws-cards--tickets workspace-parity-tickets">
                                 <template x-for="t in pagedTickets" :key="t.id">
                                     <li class="min-w-0">
-                                        <a :href="'/tickets/' + t.id" class="workspace-ticket-card">
-                                            <div class="workspace-ticket-card-heading">
+                                        <a :href="'/tickets/' + t.id" class="tix workspace-parity-ticket">
+                                            <div class="tx-h">
                                                 <strong x-text="t.name || '#' + t.id"></strong>
-                                                <span class="workspace-ticket-pill"
-                                                      :class="statusPill(t._statusBucket).bg + ' ' + statusPill(t._statusBucket).text"
-                                                      x-text="t.status_text || 'Status unavailable'"></span>
+                                                <span x-text="t.status_text || 'Status unavailable'"></span>
                                             </div>
-                                            <p class="workspace-ticket-machine" x-show="t.brand || t.model"
-                                               x-text="[t.brand, t.model].filter(Boolean).join(' ')"></p>
-                                            <p class="workspace-ticket-subject" x-show="t.subject_text && t.subject_text !== t.name"
-                                               x-text="t.subject_text"></p>
-                                            <div class="workspace-ticket-card-footer">
-                                                <span x-text="t.request_type_text || ''"></span>
-                                                <template x-if="priorityPill(t.priority_text)">
-                                                    <span class="workspace-ticket-pill"
-                                                          :class="priorityPill(t.priority_text).bg + ' ' + priorityPill(t.priority_text).text"
-                                                          x-text="priorityPill(t.priority_text).label"></span>
-                                                </template>
-                                                <span aria-hidden="true" class="workspace-ticket-arrow">&rarr;</span>
+                                            <div class="tx-b">
+                                                <span class="ws-mono ws-mut" x-show="t.request_type_text" x-text="t.request_type_text"></span>
+                                                <h3 x-text="t.subject_text || t.name || 'Service request'"></h3>
+                                                <div class="tx-f" x-show="t.brand || t.model || t.priority_text">
+                                                    <div x-show="t.brand || t.model"><span class="l">Equipment</span><b x-text="[t.brand, t.model].filter(Boolean).join(' ')"></b></div>
+                                                    <div x-show="t.priority_text"><span class="l">Priority</span><b x-text="t.priority_text"></b></div>
+                                                </div>
                                             </div>
+                                            <div class="tx-p" aria-hidden="true"></div>
+                                            <div class="tx-s"><span class="ws-btn ws-btn--plain ws-btn--sm">View request &rarr;</span></div>
                                         </a>
                                     </li>
                                 </template>

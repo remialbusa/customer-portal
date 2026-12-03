@@ -29,6 +29,8 @@ class Bell extends Component
 {
     public bool $open = false;
 
+    public bool $workspace = false;
+
     /** Refresh data (poll tick + realtime callback). */
     #[On('bell-refresh')]
     public function refreshBell(): void
@@ -138,6 +140,6 @@ class Bell extends Component
 
     public function render(): View
     {
-        return view('livewire.bell');
+        return view($this->workspace ? 'livewire.bell-workspace' : 'livewire.bell');
     }
 }

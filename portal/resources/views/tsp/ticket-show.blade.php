@@ -3,12 +3,9 @@
         <div class="workspace-heading workspace-heading--ticket">
             <div class="min-w-0">
                 <p class="workspace-kicker">
-                    Service request
+                    Service request &middot; {{ $ticket['name'] ?: ('#' . $ticket['id']) }}
                 </p>
-                <h1>{{ $ticket['name'] ?: ('Ticket #' . $ticket['id']) }}</h1>
-                @if(!empty($ticket['column_values']['text_mm5c1w5n']['text']))
-                    <p class="workspace-ticket-subtitle">{{ $ticket['column_values']['text_mm5c1w5n']['text'] }}</p>
-                @endif
+                <h1>{{ ($ticket['column_values']['text_mm5c1w5n']['text'] ?? null) ?: ($ticket['name'] ?: ('Ticket #' . $ticket['id'])) }}</h1>
             </div>
             <a href="{{ route('tsp.dashboard') }}" class="btn btn-ghost btn-sm gap-1.5 shrink-0">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
