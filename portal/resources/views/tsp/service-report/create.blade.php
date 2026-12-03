@@ -1,28 +1,25 @@
 <x-app-layout>
-    <x-slot:header>
-        <div class="flex flex-col gap-1">
-            <span class="text-xs font-semibold uppercase tracking-wider text-base-content/60">Service Report</span>
-            <span class="text-2xl font-semibold text-base-content">{{ $ticket['name'] ?: ('Ticket #' . ($ticket['id'] ?? '—')) }}</span>
-            @php $subject = $ticket['column_values']['text_mm5c1w5n']['text'] ?: ($ticket['name'] ?? null); @endphp
-            @if (!empty($subject))
-                <span class="text-sm text-base-content/70">{{ $subject }}</span>
-            @endif
-        </div>
-    </x-slot:header>
+    @php
+        $ticketReference = $ticket['name'] ?: 'Ticket #' . $ticket['id'];
+        $subject = $ticket['column_values']['text_mm5c1w5n']['text'] ?? null;
+    @endphp
 
-    <div class="max-w-6xl mx-auto">
-        <div class="mb-4 flex justify-end">
-            <a
-                href="{{ route('tsp.tickets.show', ['id' => $ticket['id'] ?? 0]) }}"
-                class="btn btn-ghost btn-sm gap-1.5"
-                wire:navigate
-            >
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+    <x-slot:documentTitle>File service report · {{ $ticketReference }}</x-slot:documentTitle>
+
+    <div class="tsr-page">
+        <header class="tsr-heading">
+            <a class="tsr-button tsr-button--secondary" href="{{ route('tsp.tickets.show', ['id' => $ticket['id']]) }}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 5-7 7 7 7M5 12h14"/></svg>
                 Back to ticket
             </a>
-        </div>
+            <p class="tsr-reference">{{ $ticketReference }}</p>
+            <h1>File service report</h1>
+            @if ($subject && $subject !== $ticketReference)
+                <p class="tsr-section-note">{{ $subject }}</p>
+            @endif
+        </header>
 
-        <livewire:tsp.tickets.create-service-report :ticket-number="(string) ($ticket['id'] ?? '')" />
+        <livewire:tsp.tickets.create-service-report :ticket-number="(string) $ticket['id']" />
     </div>
 
     @include('partials.sw-register')

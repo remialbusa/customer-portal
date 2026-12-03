@@ -83,7 +83,7 @@
                     'title' => 'Service reports',
                     'roles' => ['tsp'],
                     'faqs' => [
-                        ['q' => 'How do I file a service report (TSR)?', 'a' => 'Open the ticket and choose Create service report. Work through the three steps — equipment and time, work details, signatures — then submit. The report saves on the portal first and mirrors to Monday.com right after.'],
+                        ['q' => 'How do I file a service report (TSR)?', 'a' => 'Open the ticket and choose File service report. The form opens in a new tab. Enter the equipment and service time, describe the work, and collect signatures before submitting. The portal saves the report and syncs it to Monday.com.'],
                         ['q' => 'What if I have no internet on site?', 'a' => 'Fill and submit the report anyway. It is queued safely on the device and syncs automatically once you are back online — the header pill shows Queued until it lands. Keep the signatures on screen until you see Synced.'],
                         ['q' => 'What do the sync states mean?', 'a' => 'Queued: waiting for connection. Syncing: sending now. Synced: the report and its signatures are on Monday.com. Sync failed: something blocked the upload — open the Sync status panel for the reason, then Retry, or Discard if the source ticket is gone.'],
                         ['q' => 'Where do internal notes go?', 'a' => 'Internal notes stay inside the portal and are visible to technicians and admins only — never to the customer. Use the ticket chat for anything the customer should see.'],

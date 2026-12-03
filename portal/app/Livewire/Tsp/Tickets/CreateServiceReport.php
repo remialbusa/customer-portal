@@ -220,20 +220,7 @@ class CreateServiceReport extends Component
             $this->lastSyncedAt = now()->toIso8601String();
             session()->flash('tsr.saved', true);
 
-            // Close the Breeze modal that hosts this form. Breeze's
-            // <x-modal> listens on `close-modal` window events whose
-            // `$event.detail` equals the modal's `name`. The parent
-            // ticket-show view renders the modal as
-            // `tsr-create-{monday_ticket_id}` — see resources/views
-            // /tsp/ticket-show.blade.php. Without this dispatch the
-            // modal stayed open with a "Report saved!" banner inside
-            // it, which felt like nothing had happened.
-            $this->dispatch('close-modal', 'tsr-create-' . $this->ticketNumber);
-
-            // Bubble a parent-page event so the page-level Alpine
-            // poller can flip `hasReport` to true and swap the
-            // "Create service report" button for a "View TSR" link
-            // without waiting for the next 15s status poll.
+            // Let the editor clear the local draft after the report is saved.
             $this->dispatch('tsr.saved', localId: $this->localId);
         } catch (\Illuminate\Validation\ValidationException $e) {
             $this->lastError = collect($e->errors())->flatten()->implode(' / ');
