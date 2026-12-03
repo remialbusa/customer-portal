@@ -43,39 +43,28 @@
         };
     @endphp
 
-    <x-slot name="header">
-        <div class="workspace-heading workspace-heading--ticket">
-            <div>
-                <p class="workspace-kicker">
-                    {{ $roleLabel }}
-                </p>
-                <h1>Service <em>queue.</em></h1>
-                <p class="text-sm text-base-content/60 mt-1.5">
-                    @if(auth()->user()->team) {{ auth()->user()->team }} @endif
-                    @if(auth()->user()->region) &middot; {{ auth()->user()->region }} @endif
-                    @if(!auth()->user()->team && !auth()->user()->region) Your ticket queue and regional pool. @endif
-                </p>
-            </div>
-            <div class="flex items-center gap-2 shrink-0">
-                <button type="button"
-                        wire:click="refresh"
-                        wire:loading.attr="disabled"
-                        wire:target="refresh"
-                        class="btn btn-ghost btn-sm gap-1.5 h-11 px-4"
-                        title="Refresh from Monday">
-                    <svg wire:loading.remove wire:target="refresh" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    <svg wire:loading wire:target="refresh" class="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    Refresh
-                </button>
-                <span class="badge badge-primary badge-lg gap-1.5 font-medium">
-                    <span class="w-1.5 h-1.5 rounded-full bg-primary-content"></span>
-                    {{ strtoupper(auth()->user()->role) }}
-                </span>
-            </div>
+    @php
+        $firstName = explode(' ', trim(auth()->user()->name))[0];
+        $hour = now()->hour;
+        $greeting = $hour < 12 ? 'Good morning' : ($hour < 18 ? 'Good afternoon' : 'Good evening');
+        $nextTicket = collect($this->filteredMyTickets)->first(fn ($ticket) => empty($ticket['status_text']) || !preg_match('/resolved|closed|done|complete/i', $ticket['status_text']));
+    @endphp
+    <section class="ws-hero">
+        <div class="ws-hero-copy">
+            <span class="ws-eb">{{ $roleLabel }}@if(auth()->user()->region) &middot; {{ auth()->user()->region }}@endif</span>
+            <h1 class="ws-greeting">{{ $greeting }}, <em>{{ $firstName }}.</em></h1>
+            <p class="ws-hero-sub">Your queue has <strong>{{ $stats['open'] }}</strong> open and <strong>{{ $stats['in_progress'] }}</strong> in progress.</p>
         </div>
-    </x-slot>
+        @if ($nextTicket)
+            <div class="ws-cta-side">
+                <span class="ws-hand">Up next</span>
+                <svg width="44" height="58" viewBox="0 0 44 58" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3C38 12 6 30 22 49M12 41l10 10 10-11"/></svg>
+                <a class="ws-btn ws-btn--green workspace-hero-action" href="{{ route('tsp.tickets.show', $nextTicket['id']) }}">Open {{ $nextTicket['name'] ?: 'request' }} &rarr;</a>
+            </div>
+        @endif
+    </section>
 
-    <div class="py-2">
+    <div class="ws-band">
         <div class="max-w-6xl mx-auto sm:px-4 lg:px-6 space-y-7"
              @toast.window="$wire.dispatch('toast-shown', { id: $event.detail.id })">
 
@@ -125,6 +114,19 @@
                     </div>
                 </div>
             @endif
+
+            <div class="flex justify-end">
+                <button type="button"
+                        wire:click="refresh"
+                        wire:loading.attr="disabled"
+                        wire:target="refresh"
+                        class="btn btn-ghost btn-sm gap-1.5 h-11 px-4"
+                        title="Refresh from Monday">
+                    <svg wire:loading.remove wire:target="refresh" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    <svg wire:loading wire:target="refresh" class="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    Refresh
+                </button>
+            </div>
 
             <dl class="workspace-queue-summary" aria-label="Your ticket counts">
                 @foreach ([

@@ -5,6 +5,8 @@ use Livewire\Volt\Component;
 
 new class extends Component
 {
+    public bool $workspace = false;
+
     /**
      * Log the current user out of the application.
      */
@@ -16,6 +18,9 @@ new class extends Component
     }
 }; ?>
 
+@if ($workspace)
+    @include('livewire.layout.workspace-navigation')
+@else
 @php
     $user = auth()->user();
     $role = $user?->role;
@@ -204,3 +209,4 @@ new class extends Component
         </div>
     </div>
 </nav>
+@endif

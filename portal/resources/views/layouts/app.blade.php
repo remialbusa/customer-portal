@@ -1,8 +1,13 @@
+@php
+    $layoutUser = auth()->user();
+    $useWorkspace = $layoutUser && ($layoutUser->isCustomer() || $layoutUser->isTsp()) &&
+        request()->routeIs('dashboard', 'tsp.dashboard', 'tickets.*', 'tsp.tickets.*', 'tsp.service-reports.show', 'profile', 'help');
+@endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="mcbio">
     <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="auth-user-id" content="{{ auth()->id() }}">
 
@@ -24,6 +29,9 @@
 
         <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @if ($useWorkspace)
+            @vite('resources/css/workspace.css')
+        @endif
 
         {{-- Livewire styles (Livewire 3's runtime injects a tiny
              stylesheet for `wire:loading` etc.). Loaded from the
@@ -31,37 +39,40 @@
              at /vendor/livewire/livewire.css. --}}
         @livewireStyles
     </head>
-    <body class="font-sans antialiased bg-base-200 text-base-content">
+    <body class="{{ $useWorkspace ? 'ws' : 'font-sans antialiased bg-base-200 text-base-content' }}">
+        @if ($useWorkspace)<a class="ws-sr" href="#main">Skip to content</a>@endif
         {{-- Boot buffer. Full-screen <mc-logo mode="loader"> covering
              startup until the document, webfonts, and Livewire are all
              ready. First child of <body> so it paints before anything
              else. resources/js/boot-loader.js decides when to finish()
              it and hard-hides it at a ceiling so it can never strand
              the user. It removes itself; nothing to clean up here. --}}
+        @unless ($useWorkspace)
         <mc-logo data-boot mode="loader" fullscreen nohelix
                  src="{{ asset('images/brand/mcbio-logo.png') }}"
                  theme="light"
                  role="status"
                  aria-label="Loading the MC BioTechnical Solutions portal"></mc-logo>
+        @endunless
 
         {{-- Global navigation progress (brand gradient slide). Shown
              during Livewire SPA navigations; see script below. --}}
         <div id="portal-progress" aria-hidden="true"></div>
         <div class="min-h-screen">
-            <livewire:layout.navigation />
+            <livewire:layout.navigation :workspace="$useWorkspace" />
 
             <!-- Page Heading -->
             @if (isset($header))
-                <header class="bg-base-100 border-b border-base-300/60">
-                    <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
+                <header class="{{ $useWorkspace ? 'workspace-page-header' : 'bg-base-100 border-b border-base-300/60' }}">
+                    <div class="{{ $useWorkspace ? 'ws-ticket-head' : 'max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8' }}">
                         {{ $header }}
                     </div>
-                    <div class="h-1 bg-gradient-to-r from-primary via-secondary to-accent opacity-80"></div>
+                    @unless ($useWorkspace)<div class="h-1 bg-gradient-to-r from-primary via-secondary to-accent opacity-80"></div>@endunless
                 </header>
             @endif
 
             <!-- Page Content -->
-            <main class="py-8">
+            <main id="main" tabindex="-1" class="{{ $useWorkspace ? 'ws-main' : 'py-8' }}">
                 {{ $slot }}
             </main>
         </div>
