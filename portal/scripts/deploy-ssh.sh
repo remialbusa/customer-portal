@@ -13,6 +13,11 @@ php_bin=${PHP_BIN:-php}
 composer_bin=${COMPOSER_BIN:-/opt/cpanel/composer/bin/composer}
 health_url=https://customer-portal.mcbtsi.com/login
 
+checkout_git() (
+    cd "$checkout"
+    git "$@"
+)
+
 if [[ "$app_dir" != "$HOME/customer-portal.mcbtsi.com/portal" || "$checkout" == "$app_dir" || ! -f "$app_dir/artisan" || ! -f "$app_dir/.env" ]]; then
     echo 'Expected the existing customer portal application and a separate release checkout.' >&2
     exit 1
@@ -22,17 +27,17 @@ mkdir -p "$app_dir/storage/app"
 exec 9>"$app_dir/storage/app/ssh-deploy.lock"
 flock -n 9 || { echo 'A customer portal deployment is already running.' >&2; exit 1; }
 
-if [[ $(git -C "$checkout" branch --show-current) != main || -n $(git -C "$checkout" status --porcelain --untracked-files=no) ]]; then
+if [[ $(checkout_git rev-parse --abbrev-ref HEAD) != main || -n $(checkout_git status --porcelain --untracked-files=no) ]]; then
     echo 'Release checkout must be on a clean main branch.' >&2
     exit 1
 fi
-git -C "$checkout" fetch origin main
-if [[ $(git -C "$checkout" rev-parse FETCH_HEAD) != "$approved_sha" ]]; then
+checkout_git fetch origin main
+if [[ $(checkout_git rev-parse FETCH_HEAD) != "$approved_sha" ]]; then
     echo 'The reviewed commit is no longer the head of origin/main.' >&2
     exit 1
 fi
-git -C "$checkout" merge --ff-only "$approved_sha"
-if [[ $(git -C "$checkout" rev-parse HEAD) != "$approved_sha" ]]; then
+checkout_git merge --ff-only "$approved_sha"
+if [[ $(checkout_git rev-parse HEAD) != "$approved_sha" ]]; then
     echo 'Release checkout is ahead of the reviewed commit.' >&2
     exit 1
 fi
@@ -41,8 +46,8 @@ last_release="$app_dir/storage/app/ssh-deploy.sha"
 previous_sha=''
 if [[ -f "$last_release" ]]; then read -r previous_sha < "$last_release"; fi
 needs_migration=true
-if [[ "$previous_sha" =~ ^[0-9a-f]{40}$ ]] && git -C "$checkout" cat-file -e "$previous_sha^{commit}" 2>/dev/null &&
-    git -C "$checkout" diff --quiet "$previous_sha" "$approved_sha" -- portal/database/migrations; then
+if [[ "$previous_sha" =~ ^[0-9a-f]{40}$ ]] && checkout_git cat-file -e "$previous_sha^{commit}" 2>/dev/null &&
+    checkout_git diff --quiet "$previous_sha" "$approved_sha" -- portal/database/migrations; then
     needs_migration=false
 fi
 if $needs_migration && [[ ${4:-} != --db-backup-confirmed ]]; then
@@ -52,7 +57,7 @@ fi
 
 release=$(mktemp -d)
 trap 'rm -rf -- "$release"' EXIT
-git -C "$checkout" archive "$approved_sha" portal | tar -xf - -C "$release"
+checkout_git archive "$approved_sha" portal | tar -xf - -C "$release"
 cd "$release/portal"
 if [[ ! -f public/build/manifest.json ]]; then
     echo 'The reviewed commit must include the locally built public/build assets.' >&2
