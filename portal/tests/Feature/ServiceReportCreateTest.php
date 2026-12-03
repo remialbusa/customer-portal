@@ -42,13 +42,13 @@ class ServiceReportCreateTest extends TestCase
         $document->loadHTML($ticket->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $links = (new DOMXPath($document))->query('//a[@href="' . $editorUrl . '"]');
 
-        $this->assertCount(1, $links);
-        $link = $links->item(0);
-        $this->assertSame('_blank', $link->getAttribute('target'));
-        $this->assertSame('noopener', $link->getAttribute('rel'));
-        $this->assertFalse($link->hasAttribute('wire:navigate'));
-        $this->assertStringContainsString('File service report', $link->textContent);
-        $this->assertStringContainsString('opens in a new tab', $link->textContent);
+        $this->assertCount(2, $links);
+        foreach ($links as $link) {
+            $this->assertSame('_blank', $link->getAttribute('target'));
+            $this->assertSame('noopener', $link->getAttribute('rel'));
+            $this->assertFalse($link->hasAttribute('wire:navigate'));
+            $this->assertStringContainsString('File service report', $link->textContent);
+        }
 
         $this->get($editorUrl)->assertOk()
             ->assertSee('<title>File service report · SR-83</title>', false)

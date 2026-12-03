@@ -51,15 +51,16 @@ class GuestReleaseTest extends TestCase
             ->assertSee('Confirm password');
     }
 
-    public function test_signed_in_users_keep_the_existing_help_page(): void
+    public function test_signed_in_customers_see_workspace_help(): void
     {
         $user = User::factory()->create(['role' => 'customer']);
 
         $this->actingAs($user)
             ->get('/help')
             ->assertOk()
-            ->assertSee('How can we help?')
-            ->assertSee('Back to dashboard')
+            ->assertViewIs('help-workspace')
+            ->assertSeeText('How can we help?')
+            ->assertSeeText('Search help articles')
             ->assertDontSee('Getting access to the portal');
     }
 }

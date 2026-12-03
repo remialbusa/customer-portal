@@ -1,361 +1,144 @@
-<x-app-layout>
-    <x-slot name="header">
-        <div class="workspace-heading workspace-heading--ticket">
-            <div class="min-w-0">
-                <p class="workspace-kicker">
-                    Service request &middot; {{ $ticket['name'] ?: ('#' . $ticket['id']) }}
-                </p>
-                <h1>{{ ($ticket['column_values']['text_mm5c1w5n']['text'] ?? null) ?: ($ticket['name'] ?: ('Ticket #' . $ticket['id'])) }}</h1>
-            </div>
-            <a href="{{ route('tsp.dashboard') }}" class="btn btn-ghost btn-sm gap-1.5 shrink-0">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
-                Back to dashboard
-            </a>
-        </div>
-    </x-slot>
+@extends('layouts.workspace')
+@section('title',$ticket['name'])
+@section('content')
+@php
+$status=$ticket['column_values']['status95']['text'] ?? 'Received';
+$subject=$ticket['column_values']['text_mm5c1w5n']['text'] ?? $ticket['name'];
+$account=$ticket['column_values']['lookup_mm4f1f6y']['display_value'] ?? null;
+$branch=$ticket['column_values']['lookup_mm4fj9gp']['display_value'] ?? null;
+$brand=$ticket['column_values']['text_mm5apcrc']['text'] ?? null;
+$model=$ticket['column_values']['text_mm5am2kf']['text'] ?? null;
+$description=$ticket['column_values']['long_text7']['text'] ?? null;
+$email=$ticket['column_values']['email']['text'] ?? null;
+$statusLower=strtolower((string)$status);
+$stage = (str_contains($statusLower,'resolved')||str_contains($statusLower,'closed')||str_contains($statusLower,'done')||str_contains($statusLower,'complete')) ? 3
+    : ((str_contains($statusLower,'progress')||str_contains($statusLower,'await')||str_contains($statusLower,'working')) ? 2 : 1);
+$stageLabel = ['Reported','On site','Report filed'];
+$words = preg_split('/\s+/', trim((string)$subject));
+$tail = count($words) > 2 ? array_splice($words, -2) : [];
+$head = implode(' ', $words);
+$chipClass = $stage === 3 ? 'ws-chip--green' : ($stage === 2 ? 'ws-chip--amber' : 'ws-chip--blue');
+$chipLabel = $stage === 3 ? 'Completed' : ($stage === 2 ? ($status ?: 'In progress') : 'Open');
+$timeHours = intdiv((int)$timeTotal,3600);
+$timeMins = intdiv((int)$timeTotal%3600,60);
+@endphp
 
-    @php
-        $status   = $ticket['column_values']['status95']['text']                  ?? null;
-        $rtype    = $ticket['column_values']['request_type']['text']              ?? null;
-        $account  = $ticket['column_values']['lookup_mm4f1f6y']['display_value'] ?? null;
-        $branch   = $ticket['column_values']['lookup_mm4fj9gp']['display_value'] ?? null;
-        $email    = $ticket['column_values']['email']['text']                     ?? null;
-        $created  = $ticket['column_values']['date']['text']                      ?? null;
-        $desc     = $ticket['column_values']['long_text7']['text']                ?? null;
-        $subject  = $ticket['column_values']['text_mm5c1w5n']['text']             ?? null;
-
-        // Brand/model — text columns on the Tickets board. Free-text
-        // values; render a graceful fallback for legacy tickets where
-        // neither column exists.
-        $brand    = $ticket['column_values']['text_mm5apcrc']['text'] ?? null;
-        $model    = $ticket['column_values']['text_mm5am2kf']['text'] ?? null;
-
-        // Status text → DaisyUI badge tone.
-        $statusLower = strtolower((string) $status);
-        $statusBadge = match (true) {
-            str_contains($statusLower, 'new') || str_contains($statusLower, 'open')
-                => 'badge-info',
-            str_contains($statusLower, 'progress')
-                => 'badge-warning',
-            str_contains($statusLower, 'awaiting')
-                => 'badge-accent',
-            str_contains($statusLower, 'resolved')
-                || str_contains($statusLower, 'closed')
-                || str_contains($statusLower, 'done')
-                || str_contains($statusLower, 'complete')
-                => 'badge-success',
-            default
-                => 'badge-ghost',
-        };
-    @endphp
-
-    <div class="service-workspace service-workspace--ticket py-2">
-        <div class="max-w-7xl mx-auto sm:px-4 lg:px-6 space-y-6">
-
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {{-- ───────────────── Customer Information (consolidated) ─────────────────
-                     One card containing:
-                       • Account hero (icon badge + account name + branch chip)
-                       • Status / Type horizontal row (DaisyUI badge)
-                       • Affected Machine callout (amber-tinted, brand · model)
-                       • Customer email + Submitted 2-column grid
-                       • Description (full width)
-                     The filing link opens the report page in a new tab. --}}
-                <div class="lg:col-span-1">
-                    {{-- Alpine `ticketStatusPoller` wrapper. The
-                         `pollerXData` string is built in the controller
-                         (where @js/route compile normally) and contains
-                         a fully-formed JS object literal, so we just
-                         echo it unescaped inside `x-data`. The card
-                         body lives inside the wrapper so the badge and
-                         the "File service report" link both react
-                         to polled status changes. --}}
-                    <div x-data="{{ $pollerXData }}" x-init="init()">
-                    <x-ui.card padding="p-0">
-                        <x-slot:icon>
-                            <span aria-hidden="true" class="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7l9-4 9 4M3 7l9 4 9-4M3 7v10l9 4 9-4V7M12 11v10"/></svg>
-                            </span>
-                        </x-slot:icon>
-
-                        <div class="px-5 pb-4 flex items-start gap-3 border-b border-base-300/70">
-                            <div class="flex-1 min-w-0">
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Account</div>
-                                <div class="mt-0.5 text-base font-semibold text-base-content truncate">
-                                    {{ $account ?? '—' }}
-                                </div>
-                                @if ($branch)
-                                    <span class="inline-flex items-center mt-1.5 px-2 py-0.5 rounded text-[11px] font-medium bg-base-200 text-base-content/80">
-                                        {{ $branch }}
-                                    </span>
-                                @endif
-                            </div>
-                        </div>
-
-                        {{-- Status / Type row (Priority removed — mirrors
-                             the customer ticket-show card, which dropped
-                             Priority when the field was removed from the
-                             create form). The Alpine data lives on the
-                             card root (above) so the status badge and
-                             the Create/View TSR button at the bottom
-                             can both react to the same poller state. --}}
-                        <div class="px-5 py-4 grid grid-cols-2 gap-3 border-b border-base-300/70">
-                            <div>
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider flex items-center gap-1.5">
-                                    Status
-                                    <span x-show="lastUpdatedAt" x-cloak class="inline-flex items-center gap-1 text-[10px] font-normal text-base-content/50 normal-case tracking-normal">
-                                        <span class="relative flex w-1.5 h-1.5">
-                                            <span class="absolute inset-0 rounded-full bg-success/40 animate-ping" x-show="connected" x-cloak></span>
-                                            <span class="relative rounded-full w-1.5 h-1.5" :class="connected ? 'bg-success' : 'bg-base-content/30'"></span>
-                                        </span>
-                                        <span x-text="lastUpdatedLabel" x-cloak>just now</span>
-                                    </span>
-                                </div>
-                                @if ($status)
-                                    <span class="inline-block rounded-md px-2 py-[3px] text-[11px] font-semibold mt-1"
-                                          :class="currentBadge"
-                                          x-text="currentStatus || @js($status)">@js($status)</span>
-                                @else
-                                    <div class="mt-1 text-sm font-medium text-base-content/60">—</div>
-                                @endif
-                            </div>
-                            <div>
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Type</div>
-                                <div class="mt-1 text-sm font-medium text-base-content">{{ $rtype ?? '—' }}</div>
-                            </div>
-                        </div>
-
-                        {{-- Assigned technician(s) callout (primary-tinted).
-                             Hidden when no TSP has been assigned yet — i.e.
-                             the ticket is still in the regional pool. Once
-                             a TSP claims it, their name shows up here so
-                             managers and other TSPs (co-claim scenarios)
-                             can see who's responsible. --}}
-                        @if (!empty($assignedNames))
-                            <div class="px-5 py-4 border-b border-base-300/70">
-                                <div class="rounded-lg bg-primary/5 border border-primary/20 px-3 py-2.5 flex items-center gap-3">
-                                    <div class="flex-shrink-0 w-9 h-9 rounded-md bg-primary/15 text-primary flex items-center justify-center" aria-hidden="true">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-                                    </div>
-                                    <div class="flex-1 min-w-0">
-                                        <div class="text-[11px] font-semibold text-primary uppercase tracking-wider">
-                                            Assigned technician{{ count($assignedNames) > 1 ? 's' : '' }}
-                                        </div>
-                                        <div class="mt-0.5 text-sm font-semibold text-base-content truncate">
-                                            {{ implode(', ', $assignedNames) }}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        @endif
-
-                        {{-- Affected Machine callout (amber-tinted). Hidden
-                             entirely when both brand and model are missing —
-                             legacy tickets shouldn't show an empty card. --}}
-                        @if ($brand || $model)
-                            <div class="px-5 py-4 border-b border-base-300/70">
-                                <div class="rounded-lg bg-warning/10 border border-warning/30 px-3 py-2.5 flex items-center gap-3">
-                                    <div class="flex-shrink-0 w-9 h-9 rounded-md bg-warning/20 text-warning flex items-center justify-center" aria-hidden="true">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
-                                    </div>
-                                    <div class="flex-1 min-w-0">
-                                        <div class="text-[11px] font-semibold text-warning uppercase tracking-wider">Affected machine</div>
-                                        <div class="mt-0.5 text-sm font-semibold text-base-content truncate">
-                                            @if ($brand && $model)
-                                                {{ $brand }} <span class="text-base-content/30" aria-hidden="true">·</span> {{ $model }}
-                                            @elseif ($brand)
-                                                {{ $brand }}
-                                            @else
-                                                {{ $model }}
-                                            @endif
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        @endif
-
-                        {{-- Customer email + Submitted 2-column grid --}}
-                        <div class="px-5 py-4 grid grid-cols-1 sm:grid-cols-2 gap-4 border-b border-base-300/70">
-                            <div class="min-w-0">
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Customer email</div>
-                                <div class="mt-0.5 text-sm text-base-content truncate" title="{{ $email }}">{{ $email ?? '—' }}</div>
-                            </div>
-                            <div class="min-w-0">
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Submitted</div>
-                                <div class="mt-0.5 text-sm text-base-content">{{ $created ?? '—' }}</div>
-                            </div>
-                        </div>
-
-                        {{-- Subject --}}
-                        @if ($subject)
-                            <div class="px-5 py-4 border-b border-base-300/70">
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Subject</div>
-                                <div class="mt-0.5 text-sm font-medium text-base-content">{{ $subject }}</div>
-                            </div>
-                        @endif
-
-                        {{-- Description --}}
-                        @if ($desc)
-                            <div class="px-5 py-4 border-b border-base-300/70">
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Description</div>
-                                <p class="mt-1 text-sm text-base-content whitespace-pre-wrap">{{ $desc }}</p>
-                            </div>
-                        @endif
-
-                        <div class="px-5 py-4 bg-base-200/60 border-t border-base-300/70 flex flex-wrap items-center justify-between gap-3">
-                            <div class="text-xs text-base-content/60"
-                                 x-show="! hasReport" x-cloak>
-                                On-site work complete? File the post-service report.
-                            </div>
-                            <div class="text-xs text-success font-medium inline-flex items-center gap-1.5"
-                                 x-show="hasReport" x-cloak>
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                                Service report on file
-                            </div>
-
-                            <a
-                                class="btn btn-primary btn-sm min-h-11 gap-1.5"
-                                x-show="!hasReport"
-                                @if ($existingReport) x-cloak @endif
-                                href="{{ route('tsp.tickets.tsr.create', ['id' => $ticket['id']]) }}"
-                                target="_blank"
-                                rel="noopener"
-                            >
-                                File service report <span class="sr-only">(opens in a new tab)</span>
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h6v6M19 5l-8 8M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
-                            </a>
-                            <template x-if="hasReport && tsrShowUrl">
-                                <a :href="tsrShowUrl"
-                                   class="btn btn-success btn-sm gap-1.5">
-                                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-                                    View TSR
-                                </a>
-                            </template>
-                            {{-- When hasReport flips true in another tab
-                                 but we don't yet know the new report id
-                                 (initial page render had no report),
-                                 fall back to a soft reload link that
-                                 picks up the right route on next page
-                                 load. --}}
-                            <button
-                                type="button"
-                                class="btn btn-success btn-sm gap-1.5"
-                                x-show="hasReport && !tsrShowUrl" x-cloak
-                                x-on:click="window.location.reload()"
-                            >
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                                Refresh to view TSR
-                            </button>
-                        </div>
-                    </x-ui.card>
-                    </div>{{-- /x-data Alpine wrapper --}}
-
-                </div>
-
-                {{-- Chat panel.
-                     `:is-closed` is the canonical "ticket is in a
-                     terminal state" boolean. When true, the
-                     chat-panel disables the input + send button and
-                     shows a "This ticket is closed" notice. The
-                     server-side `Tsp/ChatController::send()` action
-                     enforces the same restriction as a
-                     defense-in-depth check. Computed via the same
-                     `match` expression used by the status badge so
-                     the two stay consistent. --}}
-                @php
-                    $ticketStatusLower = strtolower((string) ($ticket['column_values']['status95']['text'] ?? ''));
-                    $ticketIsClosed = str_contains($ticketStatusLower, 'resolved')
-                        || str_contains($ticketStatusLower, 'closed')
-                        || str_contains($ticketStatusLower, 'done')
-                        || str_contains($ticketStatusLower, 'complete');
-                @endphp
-                <div class="lg:col-span-2 workspace-staff-chat">
-                    <livewire:chat-panel
-                        :ticket-id="$ticket['id']"
-                        :ticket-name="$ticket['name'] ?? null"
-                        :current-user-name="$user->name"
-                        :current-user-role="$user->role"
-                        :messages="$messages"
-                        :is-closed="$ticketIsClosed"
-                    />
-                </div>
-            </div>
-
-            {{-- Time tracker (Phase 5) --}}
-            <livewire:time-tracker
-                :ticket-id="$ticket['id']"
-                :current-user-name="$user->name"
-                :current-user-role="$user->role"
-                :active="$timeActive"
-                :total-seconds="$timeTotal"
-            />
-
-            {{-- Internal notes panel (TSP-only) --}}
-            <livewire:internal-notes-panel
-                :ticket-id="$ticket['id']"
-                :current-user-name="$user->name"
-                :current-user-role="$user->role"
-                :notes="$notes"
-            />
-
-            {{-- Existing service report (read-only). Renders a small
-                 card showing the latest TSR filed against this ticket,
-                 with a link to the full detail page. Only renders when
-                 at least one report exists for this ticket. --}}
-            @isset($existingReport)
-                @if ($existingReport)
-                    <x-ui.card
-                        title="Service report"
-                        subtitle="The latest TSR filed against this ticket."
-                        padding="p-0"
-                    >
-                        <x-slot:icon>
-                            <span aria-hidden="true" class="w-7 h-7 rounded-lg bg-secondary/10 text-secondary flex items-center justify-center shrink-0">
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                            </span>
-                        </x-slot:icon>
-                        <x-slot:actions>
-                            <a href="{{ route('tsp.service-reports.show', ['id' => $existingReport['id']]) }}"
-                               class="btn btn-ghost btn-sm gap-1">
-                                View full report
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
-                            </a>
-                        </x-slot:actions>
-
-                        <div class="px-5 py-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm border-t border-base-300/70">
-                            <div>
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Status</div>
-                                <div class="mt-0.5 text-base-content">{{ $existingReport['service_status_label'] ?? '—' }}</div>
-                            </div>
-                            <div>
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Filed by</div>
-                                <div class="mt-0.5 text-base-content">{{ $existingReport['author_name'] ?? '—' }} · <span class="text-base-content/60">{{ $existingReport['author_role'] ?? '' }}</span></div>
-                            </div>
-                            <div>
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Service window</div>
-                                <div class="mt-0.5 text-base-content">
-                                    {{ $existingReport['service_start_at'] ?? '—' }}
-                                    →
-                                    {{ $existingReport['service_end_at'] ?? '—' }}
-                                </div>
-                            </div>
-                            <div>
-                                <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Total minutes</div>
-                                <div class="mt-0.5 text-base-content">{{ $existingReport['total_minutes'] ?? '—' }}</div>
-                            </div>
-                            @if (! empty($existingReport['job_done']))
-                                <div class="sm:col-span-2">
-                                    <div class="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">Job done</div>
-                                    <p class="mt-0.5 text-base-content whitespace-pre-wrap">{{ $existingReport['job_done'] }}</p>
-                                </div>
-                            @endif
-                        </div>
-                    </x-ui.card>
-                @endif
-            @endisset
-        </div>
+<div x-data="{{ $pollerXData }}" x-init="init()">
+    <div class="ws-ticket-head">
+        <a class="ws-back" href="{{ route('tsp.dashboard') }}">&larr; Back to dashboard</a>
+        <span class="ws-eb">{{ $ticket['name'] }}@if($account) &middot; {{ $account }}@endif</span>
+        <h1>{{ $head }}@if($tail) <em>{{ implode(' ', $tail) }}</em>@endif</h1>
+        <p class="ws-mut" style="font-size:17px;">
+            {{ trim(($brand ?? '').' '.($model ?? '')) ?: 'Equipment to confirm' }}
+            @if($branch) &middot; {{ $branch }}@endif
+            @if($email) &middot; {{ $email }}@endif
+        </p>
+        <p class="ws-mut ws-sm" style="margin-top:6px;">Reported request: {{ $subject }}</p>
     </div>
 
+    <div class="ws-ticket-progress">
+        <section class="ws-progress-card">
+            <div class="ws-steps" style="flex:1 1 320px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                    <strong>{{ $stage === 1 ? "You're on site now" : ($stage === 2 ? "Work is in progress" : 'Report filed') }}</strong>
+                    <span class="ws-chip {{ $chipClass }}"><i></i>{{ $chipLabel }}</span>
+                </div>
+                <div class="ws-steps-track" style="margin-top:14px;" role="img" aria-label="Step {{ $stage }} of 3">
+                    <i class="{{ $stage >= 1 ? 'is-done' : '' }}"></i>
+                    <u class="{{ $stage >= 2 ? 'is-done' : '' }}"></u>
+                    <i class="{{ $stage === 2 ? 'is-now' : ($stage > 2 ? 'is-done' : '') }}"></i>
+                    <u class="{{ $stage >= 3 ? 'is-done' : '' }}"></u>
+                    <i class="{{ $stage >= 3 ? 'is-done' : '' }}"></i>
+                </div>
+                <div class="ws-steps-labels">
+                    @foreach($stageLabel as $label)<span>{{ $label }}</span>@endforeach
+                </div>
+            </div>
+            <div class="ws-progress-action">
+                <span class="ws-hand" style="font-size:22px;">All done here?</span>
+                @if($existingReport)
+                    @if($tsrShowUrl)
+                        <a class="ws-btn ws-btn--green" :href="tsrShowUrl">View service report</a>
+                    @else
+                        <a class="ws-btn ws-btn--green" href="{{ route('tsp.tickets.tsr.create',$ticket['id']) }}">View service report</a>
+                    @endif
+                @else
+                    <a class="ws-btn ws-btn--green" x-show="!hasReport" href="{{ route('tsp.tickets.tsr.create', $ticket['id']) }}" target="_blank" rel="noopener">
+                        File service report <span class="ws-sr">(opens in a new tab)</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h6v6M19 5l-8 8M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
+                    </a>
+                    <template x-if="hasReport && _needsReloadForLink">
+                        <a class="ws-btn ws-btn--green" href="{{ route('tsp.tickets.show', $ticket['id']) }}">Refresh to view report</a>
+                    </template>
+                @endif
+            </div>
+        </section>
+    </div>
+
+    <div class="ws-ticket-layout">
+        <div class="ws-ticket-main">
+            <section class="ws-card ws-chat ws-chat-frame ws-ticket-chat" style="padding:0;overflow:hidden;">
+                <livewire:chat-panel :ticket-id="$ticket['id']" :ticket-name="$ticket['name'] ?? null" :current-user-name="$user->name" :current-user-role="$user->role" :messages="$messages" :is-closed="false"/>
+            </section>
+
+            <section class="ws-note-card ws-ticket-notes">
+                <span class="ws-hand" style="font-size:24px;">Just for the team</span>
+                <p class="ws-sm" style="color:#5c4210;">Only TSP can see this. Never shown to the customer.</p>
+                <div style="margin-top:12px;" class="ws-form-card">
+                    <livewire:internal-notes-panel :ticket-id="$ticket['id']" :current-user-name="$user->name" :current-user-role="$user->role" :notes="$notes"/>
+                </div>
+            </section>
+
+            @if($description)
+                <section class="ws-card ws-card--pad ws-ticket-description">
+                    <span class="ws-eb">What the customer reported</span>
+                    <p style="margin-top:8px;" class="pre-line">{!! nl2br(e($description)) !!}</p>
+                </section>
+            @endif
+        </div>
+
+        <aside class="ws-ticket-side">
+            <section class="ws-side-card ws-ticket-machine">
+                    <span class="ws-eb">Affected machine</span>
+                <h2 style="font-size:24px;margin:8px 0 4px;">{{ trim(($brand ?? '').' '.($model ?? '')) ?: 'Equipment to confirm' }}</h2>
+                <p class="ws-sm">{{ $account ?: 'Account to confirm' }}@if($branch)<br>{{ $branch }}@endif</p>
+                @if($email)<p class="ws-sm ws-mut">{{ $email }}</p>@endif
+                <div class="ws-kv"><dt>Status</dt><dd><span class="ws-chip {{ $chipClass }}"><i></i>{{ $chipLabel }}</span></dd></div>
+                <div class="ws-kv"><dt>Assignment</dt><dd>{{ implode(', ', $assignedNames ?? []) ?: 'Awaiting assignment' }}</dd></div>
+                @if($ticket['column_values']['request_type']['text'] ?? null)
+                    <div class="ws-kv"><dt>Request type</dt><dd>{{ $ticket['column_values']['request_type']['text'] }}</dd></div>
+                @endif
+            </section>
+
+            <section class="ws-side-card ws-ticket-time">
+                    <span class="ws-eb">Time on this ticket</span>
+                <p class="ws-time-num" style="margin-top:8px;">{{ $timeHours }}h {{ $timeMins }}m</p>
+                <p class="ws-mut ws-sm">{{ $timeActive ? 'Timer running.' : 'No timer running.' }}</p>
+                <div style="margin-top:14px;" class="ws-form-card">
+                    <livewire:time-tracker :ticket-id="$ticket['id']" :current-user-name="$user->name" :current-user-role="$user->role" :active="$timeActive" :total-seconds="$timeTotal"/>
+                </div>
+                @if($existingReport)
+                    <p class="ws-hint" style="margin-top:12px;">Latest report: {{ $existingReport['service_status_label'] ?? 'Recorded' }}</p>
+                @endif
+            </section>
+        </aside>
+    </div>
+
+    <div class="ws-ticket-report-bar">
+        <span class="ws-hand">All done here?</span>
+        @if($existingReport)
+            <a class="ws-btn ws-btn--green ws-btn--sm" href="{{ $tsrShowUrl ?: route('tsp.tickets.tsr.create', $ticket['id']) }}">View service report</a>
+        @else
+            <a class="ws-btn ws-btn--green ws-btn--sm" x-show="!hasReport" href="{{ route('tsp.tickets.tsr.create', $ticket['id']) }}" target="_blank" rel="noopener">
+                File service report <span class="ws-sr">(opens in a new tab)</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h6v6M19 5l-8 8M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
+            </a>
+            <template x-if="hasReport && _needsReloadForLink">
+                <a class="ws-btn ws-btn--green ws-btn--sm" href="{{ route('tsp.tickets.show', $ticket['id']) }}">Refresh to view report</a>
+            </template>
+        @endif
+    </div>
+</div>
     @once
         @push('scripts')
             <script src="{{ asset('js/portal/offline-tsr.js') }}" defer></script>
@@ -485,4 +268,5 @@
         @endpush
     @endonce
 
-</x-app-layout>
+
+@endsection

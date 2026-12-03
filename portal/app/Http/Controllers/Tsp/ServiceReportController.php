@@ -43,6 +43,13 @@ class ServiceReportController extends Controller
     /**
      * Read-only detail view of a single service report.
      */
+    public function index(Request $request): View
+    {
+        $reports = ServiceReport::with('user')->where('user_id', $request->user()->id)->latest()->paginate(20);
+
+        return view('tsp.service-reports', compact('reports'));
+    }
+
     public function show(int $id): View
     {
         $report = ServiceReport::with('user')->findOrFail($id);

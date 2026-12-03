@@ -29,7 +29,8 @@ Route::middleware(['auth'])->get('/tickets/go', [\App\Http\Controllers\TicketSea
 // Static Help & Support page. Guests get the public guest-help skin;
 // signed-in users keep the existing role-aware Help page.
 Route::get('/help', function () {
-    return auth()->check() ? view('help') : view('help-guest');
+    $user = auth()->user();
+    return $user ? view($user->isCustomer() || $user->isTsp() ? 'help-workspace' : 'help') : view('help-guest');
 })->name('help');
 
 // Offline fallback page. Served from the service worker's cache when a
@@ -38,7 +39,13 @@ Route::get('/help', function () {
 // zero network access.
 Route::view('/offline', 'offline')->name('offline');
 
-Route::view('profile', 'profile')
+Route::get('profile', function (\Illuminate\Http\Request $request, \App\Services\MondayClient $monday) {
+    $user = $request->user();
+    if ($user->isCustomer()) {
+        return app(CustomerDashboardController::class)->profile($request, $monday);
+    }
+    return view($user->isTsp() ? 'staff.profile' : 'profile');
+})
     ->middleware(['auth'])
     ->name('profile');
 
@@ -46,6 +53,10 @@ Route::view('profile', 'profile')
 Route::middleware(['auth', 'role:customer'])->prefix('')->name('')->group(function () {
     Route::get('/dashboard', [CustomerDashboardController::class, 'index'])
         ->name('dashboard');
+
+    Route::get('/requests', [CustomerDashboardController::class, 'requests'])->name('customer.requests');
+    Route::get('/equipment', [CustomerDashboardController::class, 'equipment'])->name('customer.equipment');
+    Route::get('/equipment/{id}', [CustomerDashboardController::class, 'equipmentHistory'])->whereNumber('id')->name('customer.equipment.show');
 
     Route::get('/tickets/new', [TicketController::class, 'create'])
         ->name('tickets.create');
@@ -117,6 +128,7 @@ Route::middleware(['auth', 'role:fse,its,manager,admin'])->prefix('tsp')->name('
 
     // Service report (Phase 6): TSP writes the post-service report
     // and the ticket's customer-facing status flips automatically.
+    Route::get('/service-reports', [\App\Http\Controllers\Tsp\ServiceReportController::class, 'index'])->name('reports');
     Route::get('/service-reports/{id}', [\App\Http\Controllers\Tsp\ServiceReportController::class, 'show'])
         ->name('service-reports.show');
     Route::get('/tickets/{id}/tsr/create', [\App\Http\Controllers\Tsp\ServiceReportController::class, 'create'])

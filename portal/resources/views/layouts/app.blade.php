@@ -1,7 +1,7 @@
 @php
     $layoutUser = auth()->user();
     $useWorkspace = $layoutUser && ($layoutUser->isCustomer() || $layoutUser->isTsp()) &&
-        request()->routeIs('dashboard', 'tsp.dashboard', 'tickets.*', 'tsp.tickets.*', 'tsp.service-reports.show', 'profile', 'help');
+        request()->routeIs('dashboard', 'tsp.dashboard', 'tickets.*', 'customer.requests', 'customer.equipment*', 'tsp.reports', 'tsp.tickets.*', 'tsp.service-reports.show', 'profile', 'help');
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="mcbio">
@@ -75,6 +75,9 @@
             <main id="main" tabindex="-1" class="{{ $useWorkspace ? 'ws-main' : 'py-8' }}">
                 {{ $slot }}
             </main>
+            @if ($useWorkspace)
+                <footer class="ws-footer"><div class="ws-footer-inner"><span>MC BioTechnical Solutions Inc.</span><a href="{{ route('help') }}">Help &amp; support</a></div></footer>
+            @endif
         </div>
 
         {{-- Livewire runtime: registers the `Livewire` global,

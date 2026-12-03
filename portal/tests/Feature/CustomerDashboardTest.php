@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Machine;
 use App\Models\User;
 use App\Services\MondayClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -83,9 +84,21 @@ class CustomerDashboardTest extends TestCase
             // and the banner contains a raw ' in the response body.
             ->assertSee('reach the ticket system')
             // New-design assertions: stat cards, table panel, side panels.
-            ->assertSee('My Tickets')
-            ->assertSee('Recent Activity')
-            ->assertSee('Quick Actions')
-            ->assertSee('Awaiting Info');
+            ->assertSee('My requests')
+            ->assertSee('Need support?')
+            ->assertSee('Open help center');
+    }
+
+    public function test_equipment_history_is_limited_to_the_signed_in_customer(): void
+    {
+        $customer = $this->actingAsCustomer();
+        $otherCustomer = User::factory()->create(['role' => 'customer']);
+        $otherMachine = Machine::create(['user_id' => $otherCustomer->id, 'brand' => 'Other', 'model' => 'Analyzer']);
+        $ownMachine = Machine::create(['user_id' => $customer->id, 'brand' => 'Mindray', 'model' => 'BC-20s']);
+
+        $this->get(route('customer.equipment'))->assertOk()->assertSee('Mindray')->assertDontSee('Other Analyzer');
+        $this->get(route('customer.equipment.show', $otherMachine->id))->assertNotFound();
+        $this->mock(MondayClient::class)->shouldReceive('ticketsForCustomer')->with($customer->email)->andReturn([]);
+        $this->get(route('customer.equipment.show', $ownMachine->id))->assertOk()->assertSee('Service history');
     }
 }
