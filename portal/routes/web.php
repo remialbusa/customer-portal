@@ -129,6 +129,7 @@ Route::middleware(['auth', 'role:fse,its,manager,admin'])->prefix('tsp')->name('
     // Service report (Phase 6): TSP writes the post-service report
     // and the ticket's customer-facing status flips automatically.
     Route::get('/service-reports', [\App\Http\Controllers\Tsp\ServiceReportController::class, 'index'])->name('reports');
+    Route::get('/service-reports/completed.csv', [\App\Http\Controllers\Tsp\ServiceReportController::class, 'exportCompleted'])->name('reports.completed.export');
     Route::get('/service-reports/{id}', [\App\Http\Controllers\Tsp\ServiceReportController::class, 'show'])
         ->name('service-reports.show');
     Route::get('/tickets/{id}/tsr/create', [\App\Http\Controllers\Tsp\ServiceReportController::class, 'create'])

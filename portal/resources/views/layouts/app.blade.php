@@ -2,6 +2,7 @@
     $layoutUser = auth()->user();
     $useWorkspace = $layoutUser && ($layoutUser->isCustomer() || $layoutUser->isTsp()) &&
         request()->routeIs('dashboard', 'tsp.dashboard', 'tickets.*', 'customer.requests', 'customer.equipment*', 'tsp.reports', 'tsp.tickets.*', 'tsp.service-reports.show', 'profile', 'help');
+    $hasReportWorkspace = ! $useWorkspace && request()->routeIs('tsp.reports');
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="mcbio">
@@ -29,7 +30,7 @@
 
         <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
-        @if ($useWorkspace)
+        @if ($useWorkspace || $hasReportWorkspace)
             @vite('resources/css/workspace.css')
         @endif
 
@@ -72,7 +73,7 @@
             @endif
 
             <!-- Page Content -->
-            <main id="main" tabindex="-1" class="{{ $useWorkspace ? 'ws-main' : 'py-8' }}">
+            <main id="main" tabindex="-1" class="{{ $useWorkspace ? 'ws-main' : ($hasReportWorkspace ? 'ws ws-report-main' : 'py-8') }}">
                 {{ $slot }}
             </main>
             @if ($useWorkspace)

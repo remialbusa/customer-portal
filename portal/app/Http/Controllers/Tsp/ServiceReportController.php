@@ -13,6 +13,10 @@ use App\Models\ServiceReport;
 use App\Models\TimeEntry;
 use App\Models\User;
 use App\Services\MondayClient;
+use App\Support\TicketStatus;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,14 +44,97 @@ class ServiceReportController extends Controller
 {
     use AssertsTicketAccess;
 
-    /**
-     * Read-only detail view of a single service report.
-     */
-    public function index(Request $request): View
+    public function index(Request $request, MondayClient $monday): View
     {
-        $reports = ServiceReport::with('user')->where('user_id', $request->user()->id)->latest()->paginate(20);
+        $user = $request->user();
 
-        return view('tsp.service-reports', compact('reports'));
+        $completedTickets = $this->completedTickets($user, $monday);
+
+        return view('tsp.service-reports', [
+            'reports' => $this->visibleReports($user)->with('user')->latest()->paginate(20),
+            'completedTickets' => $completedTickets ?? [],
+            'completedTicketsUnavailable' => $completedTickets === null,
+        ]);
+    }
+
+    public function exportCompleted(Request $request, MondayClient $monday): StreamedResponse
+    {
+        $tickets = $this->completedTickets($request->user(), $monday);
+        abort_if($tickets === null, 503, 'Completed tickets are temporarily unavailable.');
+
+        return response()->streamDownload(function () use ($tickets) {
+            $stream = fopen('php://output', 'wb');
+            fwrite($stream, "\xEF\xBB\xBF");
+            fputcsv($stream, ['Request', 'Subject', 'Customer', 'Last updated', 'Service report'], escape: '', eol: "\r\n");
+
+            foreach ($tickets as $ticket) {
+                $row = [
+                    $ticket['reference'],
+                    $ticket['subject'],
+                    $ticket['customer'],
+                    $ticket['updatedAt']?->format('Y-m-d H:i') ?? '',
+                    $ticket['reportId'] === null ? 'No report available' : 'Saved',
+                ];
+                fputcsv($stream, array_map($this->spreadsheetText(...), $row), escape: '', eol: "\r\n");
+            }
+
+            fclose($stream);
+        }, 'completed-tickets.csv', [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function visibleReports(User $user): Builder
+    {
+        return ServiceReport::where('user_id', $user->id);
+    }
+
+    private function completedTickets(User $user, MondayClient $monday): ?array
+    {
+        if (! $user->isAdmin() && blank($user->monday_id)) {
+            return [];
+        }
+
+        try {
+            $tickets = $monday->listTickets(allPages: true);
+        } catch (\Throwable $exception) {
+            Log::warning('Completed service tickets could not be loaded', ['user_id' => $user->id, 'error' => $exception->getMessage()]);
+            return null;
+        }
+
+        $completed = array_values(array_filter($tickets, static fn (array $ticket) =>
+            TicketStatus::isCompleted($ticket['status_text'] ?? null)
+            && ($user->isAdmin() || in_array((string) $user->monday_id, $ticket['tsp_person_ids'] ?? [], true))
+        ));
+        usort($completed, static fn ($a, $b) => strcmp((string) ($b['item']['updated_at'] ?? ''), (string) ($a['item']['updated_at'] ?? '')));
+
+        $reports = $this->visibleReports($user)
+            ->whereIn('monday_ticket_id', array_column($completed, 'id'))
+            ->latest()
+            ->orderByDesc('id')
+            ->get(['id', 'monday_ticket_id'])
+            ->unique('monday_ticket_id')
+            ->keyBy('monday_ticket_id');
+
+        return array_map(static fn (array $ticket) => [
+            'id' => $ticket['id'],
+            'reference' => $ticket['name'] ?: '#'.$ticket['id'],
+            'subject' => $ticket['subject_text'] ?: 'No subject',
+            'customer' => $ticket['account_name'] ?: 'Not recorded',
+            'updatedAt' => filled($ticket['item']['updated_at'] ?? null) ? Carbon::parse($ticket['item']['updated_at']) : null,
+            'reportId' => $reports->get($ticket['id'])?->id,
+        ], $completed);
+    }
+
+    private function spreadsheetText(string $value): string
+    {
+        $value = mb_scrub($value, 'UTF-8');
+
+        // Spreadsheet apps can skip leading spaces or control characters before a formula.
+        return preg_match('/\A(?:[\t\r\n]|[\p{Z}\p{C}]*[=+\-@＝＋－＠−﹦﹢﹣﹫])/u', $value)
+            ? "'".$value
+            : $value;
     }
 
     public function show(int $id): View

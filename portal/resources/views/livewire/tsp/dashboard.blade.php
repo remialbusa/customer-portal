@@ -41,7 +41,7 @@
             ->count();
         $openCount = (int) $stats['open'];
         $progressCount = (int) $stats['in_progress'];
-        $awaitingCount = (int) $stats['awaiting_parts'];
+        $activeCount = (int) $stats['total'] - (int) $stats['resolved'];
         $stageLabels = ['Reported', 'On site', 'Report filed'];
         $allOn = empty($filters['status']);
         $openOn = in_array('open', $filters['status'] ?? [], true);
@@ -65,8 +65,8 @@
             <span class="ws-eb">{{ strtoupper($roleLabel) }}@if(auth()->user()->region) &middot; {{ auth()->user()->region }}@endif</span>
             <h1>{{ $greeting }}, <em>{{ $firstName }}.</em></h1>
             <p class="ws-hero-sub">
-                @if((int) $stats['total'] > 0)
-                    You have {{ (int) $stats['total'] }} ticket{{ (int) $stats['total'] === 1 ? '' : 's' }} today:
+                @if($activeCount > 0)
+                    You have {{ $activeCount }} active ticket{{ $activeCount === 1 ? '' : 's' }}:
                     <strong>{{ $openCount }}</strong> waiting for you to start
                     and <strong>{{ $progressCount }}</strong> in progress.
                 @elseif(count($available) > 0)
@@ -135,10 +135,14 @@
             <div class="ws-section-head">
                 <h2 id="my-tickets-heading">My tickets</h2>
                 <div class="ws-filters" role="group" aria-label="Filter tickets">
-                    <button type="button" class="ws-filter {{ $allOn ? 'is-on' : '' }}" wire:click="resetFilters">All {{ (int) $stats['total'] }}</button>
+                    <button type="button" class="ws-filter {{ $allOn ? 'is-on' : '' }}" wire:click="resetFilters">All {{ $activeCount }}</button>
                     <button type="button" class="ws-filter {{ $openOn ? 'is-on' : '' }}" wire:click="toggleStatusFilter('open')">Open {{ $openCount }}</button>
                     <button type="button" class="ws-filter {{ $progressOn ? 'is-on' : '' }}" wire:click="toggleStatusFilter('in_progress')">In progress {{ $progressCount }}</button>
                 </div>
+            </div>
+
+            <div class="ws-actions mb-4">
+                <a class="ws-btn ws-btn--plain" href="{{ route('tsp.reports') }}#completed-tickets">Completed tickets</a>
             </div>
 
             @if(!empty($incomingTransfers))

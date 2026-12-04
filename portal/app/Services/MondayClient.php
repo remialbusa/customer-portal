@@ -139,15 +139,17 @@ class MondayClient
     }
     GQL;
 
-    protected function fetchBoardItems(int $boardId): array
+    protected function fetchBoardItems(int $boardId, bool $allPages = false): array
     {
         $graphql = <<<GQL
         query (\$boardId: ID!) {
             boards(ids: [\$boardId]) {
                 items_page(limit: 100) {
+                    cursor
                     items {
                         id
                         name
+                        updated_at
                         group { title }
                         __FRAGMENT__
                     }
@@ -158,7 +160,31 @@ class MondayClient
         $graphql = str_replace('__FRAGMENT__', self::COLUMN_VALUES_FRAGMENT, $graphql);
 
         $data   = $this->query($graphql, ['boardId' => (string) $boardId]);
-        $items  = $data['boards'][0]['items_page']['items'] ?? [];
+        $page = $data['boards'][0]['items_page'] ?? null;
+        $items = $page['items'] ?? [];
+        $cursor = $page['cursor'] ?? null;
+        $nextPageQuery = <<<'GQL'
+        query ($cursor: String!) {
+            next_items_page(limit: 100, cursor: $cursor) {
+                cursor
+                items { id name updated_at group { title } __FRAGMENT__ }
+            }
+        }
+        GQL;
+        $nextPageQuery = str_replace('__FRAGMENT__', self::COLUMN_VALUES_FRAGMENT, $nextPageQuery);
+        $seen = [];
+        while ($allPages && $cursor !== null) {
+            if (isset($seen[$cursor])) {
+                throw new RuntimeException('Monday returned a repeated board cursor.');
+            }
+            $seen[$cursor] = true;
+            $next = $this->query($nextPageQuery, ['cursor' => $cursor])['next_items_page'] ?? null;
+            if ($next === null) {
+                throw new RuntimeException('Monday did not return the next board page.');
+            }
+            array_push($items, ...$next['items']);
+            $cursor = $next['cursor'] ?? null;
+        }
 
         return array_map([$this, 'normalizeItem'], $items);
     }
@@ -244,6 +270,7 @@ class MondayClient
         return [
             'id'             => $item['id'],
             'name'           => $item['name'],
+            'updated_at'     => $item['updated_at'] ?? null,
             'group'          => $item['group']['title'] ?? null,
             'column_values'  => $values,
         ];
@@ -327,6 +354,7 @@ class MondayClient
         $boardId = config('services.monday.tickets_board_id');
         if ($boardId) {
             Cache::forget("monday.board.{$boardId}.items");
+            Cache::forget("monday.board.{$boardId}.history");
         }
     }
 
@@ -341,12 +369,14 @@ class MondayClient
      *   - tsp_person_ids         array of Monday person ids assigned
      *   - is_open                true unless status matches a "done" group
      */
-    public function listTickets(): array
+    public function listTickets(bool $allPages = false): array
     {
         $boardId = (int) config('services.monday.tickets_board_id');
         $cols    = config('services.monday.tickets_columns');
 
-        $items = $this->getBoardItems($boardId, cacheSeconds: 30);
+        $items = $allPages
+            ? Cache::remember("monday.board.{$boardId}.history", 30, fn () => $this->fetchBoardItems($boardId, allPages: true))
+            : $this->getBoardItems($boardId, cacheSeconds: 30);
 
         return array_map(static function (array $item) use ($cols): array {
             $status  = $item['column_values'][$cols['status']]['text']      ?? null;
@@ -1989,6 +2019,7 @@ class MondayClient
         $target = $boardId ?? (int) config('services.monday.customers_board_id');
         if ($target) {
             Cache::forget("monday.board.{$target}.items");
+            Cache::forget("monday.board.{$target}.history");
         }
     }
 
