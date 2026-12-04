@@ -13,6 +13,7 @@ use App\Models\ServiceReport;
 use App\Models\TicketTransfer;
 use App\Models\User;
 use App\Services\MondayClient;
+use App\Support\TicketStatus;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Computed;
@@ -298,10 +299,7 @@ class Dashboard extends Component
                 // into exactly one bucket so the four cards
                 // (Open / In progress / Awaiting / Resolved) sum
                 // to `total` for tickets that have a status.
-                if (str_contains($status, 'resolved')
-                    || str_contains($status, 'closed')
-                    || str_contains($status, 'done')
-                    || str_contains($status, 'complete')
+                if (TicketStatus::isCompleted($status)
                 ) {
                     $stats['resolved']++;
                 } elseif (str_contains($status, 'progress')) {
@@ -665,10 +663,7 @@ class Dashboard extends Component
         }
 
         $status = strtolower((string) ($ticket['status_text'] ?? ''));
-        if (str_contains($status, 'resolved')
-            || str_contains($status, 'closed')
-            || str_contains($status, 'done')
-            || str_contains($status, 'complete')
+        if (TicketStatus::isCompleted($status)
         ) {
             $this->dispatch('toast', type: 'error', title: 'Ticket closed', body: "Ticket #{$id} is already resolved and can't be transferred.");
             return;
@@ -1363,10 +1358,7 @@ class Dashboard extends Component
             // exactly one bucket. (The in_progress card and the
             // Open card now add up cleanly without any
             // double-counting.)
-            if (str_contains($status, 'resolved')
-                || str_contains($status, 'closed')
-                || str_contains($status, 'done')
-                || str_contains($status, 'complete')
+            if (TicketStatus::isCompleted($status)
             ) {
                 $stats['resolved']++;
             } elseif (str_contains($status, 'progress')) {
@@ -1417,7 +1409,9 @@ class Dashboard extends Component
     #[Computed]
     public function filteredMyTickets(): array
     {
-        return $this->applyFilters($this->myTickets);
+        return $this->applyFilters(array_filter($this->myTickets, static fn (array $ticket) =>
+            ! TicketStatus::isCompleted($ticket['status_text'] ?? null)
+        ));
     }
 
     /**
