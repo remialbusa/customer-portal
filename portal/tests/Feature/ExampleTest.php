@@ -18,9 +18,20 @@ class ExampleTest extends TestCase
 
         $response
             ->assertOk()
-            ->assertSee('Laboratory service,')
+            ->assertViewIs('landing')
+            ->assertSee('aria-roledescription="carousel"', false)
+            ->assertSeeTextInOrder(['06:30', 'Hematology', '10:15', 'Patient care', '14:00', 'Clinical chemistry', '19:45', 'Sample transport'])
+            ->assertSeeInOrder(['href="#xn-1000"', 'href="#te-lm835"', 'href="#fdc-nx700"', 'href="#hortig-ptts"'], false)
             ->assertSee('Need access?')
             ->assertDontSee('/access-help');
+
+        $html = $response->getContent();
+        foreach (['login', 'help'] as $route) {
+            $this->assertSame(1, substr_count($html, 'href="'.route($route).'"'), $route);
+        }
+        foreach (['Previous chapter', 'Next chapter', 'Zoom in', 'Zoom out', 'Reset view'] as $label) {
+            $this->assertSame(1, substr_count($html, 'aria-label="'.$label.'"'), $label);
+        }
     }
 
     /**

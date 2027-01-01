@@ -1,213 +1,138 @@
-const sceneShell = document.querySelector('.landing-scene-shell');
-const sceneLinks = [...document.querySelectorAll('[data-scene-link]')];
-const viewport = document.querySelector('.landing-scene__viewport');
-const controls = document.querySelector('.landing-model-controls');
-const zoomInButton = controls?.querySelector('[data-view-action="zoom-in"]');
-const zoomOutButton = controls?.querySelector('[data-view-action="zoom-out"]');
-const viewByChapter = {
-    '#scene-report': 'rack',
-    '#scene-progress': 'front',
-    '#scene-history': 'three',
-};
+const root = document.documentElement;
+const studio = document.querySelector('.studio');
+const frame = document.querySelector('.frame');
+const stories = [...frame.querySelectorAll('article')];
+const models = [...studio.querySelectorAll('.model')];
+const links = [...frame.querySelectorAll('nav a')];
+const stops = [...document.querySelector('.stops').children];
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const last = stories.length - 1;
+const angles = stories.map(story => {
+    const [hour, minute] = story.querySelector('time').dateTime.split(':').map(Number);
+    return hour * 30 + minute / 2;
+});
+const skies = ['#92ddbd', '#95cff3', '#ffc789', '#ada7ea'];
+const accents = ['#096849', '#185d91', '#914408', '#524391'];
+let active = -1;
+let showModel;
+let transition;
+root.classList.add('enhanced');
+const step = stops[1].offsetTop - stops[0].offsetTop;
 
-let sceneApi = null;
-let viewerVisible = false;
-const skeletonGone = () => !document.documentElement.hasAttribute('data-boot') && !document.querySelector('[data-boot-skeleton]');
-let bootReady = skeletonGone();
-
-function maybeStartDemo() {
-    if (!sceneApi || !bootReady || !viewerVisible) return;
-    sceneApi.startDemo();
-}
-
-const bootHooks = [];
-
-function onBootReady(run) {
-    if (bootReady) {
-        run();
-        return;
+function select(index) {
+    active = index;
+    frame.querySelector('.position').textContent = (index + 1) + ' / ' + stories.length;
+    if (location.hash && links.some(link => link.hash === location.hash)) {
+        history.replaceState(null, '', links[index].hash);
     }
-    bootHooks.push(run);
-    if (bootHooks.length > 1) return;
-    const observer = new MutationObserver(() => {
-        if (!skeletonGone()) return;
-        bootReady = true;
-        observer.disconnect();
-        bootHooks.splice(0).forEach((hook) => hook());
+    stories.forEach((story, i) => {
+        story.setAttribute('aria-hidden', i !== index);
+        models[i].setAttribute('aria-hidden', i !== index);
+        if (i === index) links[i].setAttribute('aria-current', 'step');
+        else links[i].removeAttribute('aria-current');
     });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-boot'] });
-    observer.observe(document.body, { childList: true, subtree: true });
+    root.style.setProperty('--accent', accents[index]);
+    studio.querySelector('.stage').setAttribute('aria-label', links[index].textContent.trim());
+    showModel?.(models[index]);
 }
 
-function syncZoomControls() {
-    if (!sceneApi) return;
-    const limits = sceneApi.zoomLimits();
-    zoomInButton?.setAttribute('aria-disabled', String(limits.in));
-    zoomOutButton?.setAttribute('aria-disabled', String(limits.out));
-}
+// Use the same timeline for scroll scrubbing and direct jumps between nonadjacent chapters.
+function paint(start, end, t, direction = 1) {
+    const position = start + (end - start) * t;
+    const angle = angles[start] + (angles[end] - angles[start]) * t;
+    frame.style.setProperty('--angle', angle + 'deg');
+    frame.style.setProperty('--sky', `color-mix(in srgb, ${skies[start]}, ${skies[end]} ${t * 100}%)`);
+    frame.style.setProperty('--progress', position * 100 + '%');
 
-function syncCurrentChapter() {
-    const current = window.location.hash || '#scene-report';
-
-    sceneLinks.forEach((link) => {
-        if (link.getAttribute('href') === current) {
-            link.setAttribute('aria-current', 'true');
-        } else {
-            link.removeAttribute('aria-current');
-        }
-    });
-
-    sceneApi?.setView(window.location.hash ? viewByChapter[current] || 'three' : 'three');
-    syncZoomControls();
-}
-
-window.addEventListener('hashchange', syncCurrentChapter);
-syncCurrentChapter();
-
-function loadViewer() {
-    import('./landing-model.js')
-        .then(({ initScene }) => {
-            sceneApi = initScene(viewport);
-            if (sceneApi) {
-                viewport.tabIndex = 0;
-                syncCurrentChapter();
-                onBootReady(maybeStartDemo);
-            }
-        })
-        .catch(() => {});
-}
-
-if (viewport) {
-    if ('IntersectionObserver' in window) {
-        const observer = new IntersectionObserver((entries) => {
-            if (!entries.some((entry) => entry.isIntersecting)) return;
-            observer.disconnect();
-            loadViewer();
-        }, { rootMargin: '240px' });
-        observer.observe(viewport);
-    } else {
-        loadViewer();
-    }
-
-    if ('IntersectionObserver' in window) {
-        const visibilityObserver = new IntersectionObserver((entries) => {
-            viewerVisible = entries.some((entry) => entry.isIntersecting);
-            sceneApi?.setVisible(viewerVisible);
-            maybeStartDemo();
-        }, { threshold: 0.5 });
-        visibilityObserver.observe(viewport);
-    } else {
-        viewerVisible = true;
-    }
-
-    viewport.addEventListener('keydown', (event) => {
-        if (!sceneApi || event.target !== viewport || sceneShell?.dataset.webgl !== 'ready') return;
-        const step = 0.22;
-        if (event.key === 'ArrowLeft') sceneApi?.rotateBy(-step);
-        else if (event.key === 'ArrowRight') sceneApi?.rotateBy(step);
-        else if (event.key === 'ArrowUp') sceneApi?.rotateBy(0, -step);
-        else if (event.key === 'ArrowDown') sceneApi?.rotateBy(0, step);
-        else return;
-        event.preventDefault();
+    stories.forEach((story, i) => {
+        const offset = i === start ? -t : i === end ? 1 - t : 1;
+        const distance = Math.abs(offset);
+        story.style.opacity = Math.max(0, 1 - distance * 2);
+        story.style.transform = `translateY(${direction * offset * 60}px)`;
+        models[i].style.opacity = Math.max(0, 1 - distance ** 1.5);
+        models[i].style.transform = `translateX(${direction * offset * 79}%) scale(${1 - distance * .56})`;
     });
 }
 
-controls?.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-view-action]');
-    if (!button || !sceneApi || button.getAttribute('aria-disabled') === 'true') return;
+function render() {
+    const progress = Math.max(0, Math.min(last, window.scrollY / step));
+    if (transition && progress === active && !reduced.matches) return;
+    cancelAnimationFrame(transition);
+    transition = null;
+    const index = Math.round(progress);
+    if (index !== active) select(index);
+    const position = reduced.matches ? index : progress;
+    const start = Math.floor(position);
+    paint(start, Math.min(start + 1, last), position - start);
+}
 
-    if (button.dataset.viewAction === 'rotate-left') sceneApi.rotateBy(-0.3);
-    if (button.dataset.viewAction === 'rotate-right') sceneApi.rotateBy(0.3);
-    if (button.dataset.viewAction === 'zoom-in') sceneApi.zoomBy(1);
-    if (button.dataset.viewAction === 'zoom-out') sceneApi.zoomBy(-1);
-    if (button.dataset.viewAction === 'reset') sceneApi.reset();
-    syncZoomControls();
+function goTo(index) {
+    const start = active;
+    const end = (index + stories.length) % stories.length;
+    if (start === end) return;
+    cancelAnimationFrame(transition);
+    stops[end].scrollIntoView({ behavior: 'instant' });
+    select(end);
+    if (reduced.matches) return paint(end, end, 0);
+
+    // Adjacent arrows wrap around the carousel without flashing intermediate chapters.
+    const begin = performance.now();
+    function move(now) {
+        const fraction = Math.max(0, Math.min(1, (now - begin) / 560));
+        const t = fraction * fraction * (3 - 2 * fraction);
+        paint(start, end, t, Math.sign(index - start));
+        transition = fraction < 1 ? requestAnimationFrame(move) : null;
+    }
+    transition = requestAnimationFrame(move);
+}
+
+document.querySelectorAll('[data-step]').forEach(button => {
+    button.addEventListener('click', () => goTo(active + Number(button.dataset.step)));
+});
+links.forEach((link, i) => link.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    history.replaceState(null, '', link.hash);
+    goTo(i);
+}));
+document.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    goTo(active + (event.key === 'ArrowRight' ? 1 : -1));
 });
 
-const demoButton = document.querySelector('[data-demo-toggle]');
-demoButton?.addEventListener('click', () => {
-    if (!sceneApi) return;
-    const paused = sceneApi.togglePause();
-    demoButton.textContent = paused ? 'Play demo' : 'Pause demo';
-    demoButton.setAttribute('aria-pressed', String(paused));
+// Some wheels send a whole page in one event, bypassing CSS snap stops.
+// Leave fine scrolling, browser zoom and scrolling past the ends to the browser.
+window.addEventListener('wheel', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return;
+    if (Math.abs(event.deltaY) < step || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const next = active + Math.sign(event.deltaY);
+    if (next < 0 || next > last || !event.cancelable || frame.offsetHeight > innerHeight) return;
+    event.preventDefault();
+    if (!transition) goTo(next);
+}, { passive: false, capture: true });
+
+// Swipe across the story to change chapters. Gestures on the equipment rotate or zoom it.
+let swipe;
+frame.addEventListener('touchstart', event => {
+    swipe = event.touches.length === 1 && !event.target.closest('.stage') ? event.touches[0] : null;
+}, { passive: true });
+frame.addEventListener('touchend', event => {
+    if (!swipe) return;
+    const dx = event.changedTouches[0].clientX - swipe.clientX;
+    const dy = event.changedTouches[0].clientY - swipe.clientY;
+    swipe = null;
+    if (Math.abs(dx) > Math.max(50, Math.abs(dy) * 1.5)) goTo(active - Math.sign(dx));
 });
 
-const guideElements = [...document.querySelectorAll('[data-landing-guide]')];
-const guideTrail = document.querySelector('[data-landing-trail]');
-const guideCta = document.querySelector('.landing-cta');
-const guideReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+window.addEventListener('scroll', render, { passive: true });
+reduced.addEventListener('change', render);
+const initial = links.findIndex(link => link.hash === location.hash);
+if (initial > 0) stops[initial].scrollIntoView();
+render();
 
-let guideStarted = false;
-let guideInView = true;
-
-let trailStarted = false;
-let trailVisible = !('IntersectionObserver' in window);
-let trailQueued = false;
-let trailTimer = 0;
-
-function guideCanRun() {
-    return guideInView && !document.hidden && !guideReducedMotion.matches;
-}
-
-function trailCanRun() {
-    return trailStarted && trailVisible && !document.hidden && !guideReducedMotion.matches;
-}
-
-function trailSync() {
-    guideTrail?.classList.toggle('is-paused', !trailCanRun());
-}
-
-function queueTrail() {
-    if (!guideTrail || trailQueued || trailStarted || !guideStarted || !trailVisible) return;
-    trailQueued = true;
-    trailTimer = window.setTimeout(() => {
-        trailQueued = false;
-        trailStarted = true;
-        guideTrail.classList.add('is-running');
-        trailSync();
-    }, 600);
-}
-
-function guideSync() {
-    const paused = !guideCanRun();
-    guideElements.forEach((guide) => guide.classList.toggle('is-paused', paused));
-    trailSync();
-}
-
-function startGuide() {
-    if (guideStarted) return;
-    guideStarted = true;
-    guideElements.forEach((guide) => guide.classList.add('is-intro'));
-    guideElements.forEach((guide) => {
-        const dot = guide.querySelector('.landing-guide-dot');
-        dot?.addEventListener('animationend', () => {
-            guideElements.forEach((item) => item.classList.add('is-looping'));
-        }, { once: true });
-    });
-    queueTrail();
-    guideSync();
-}
-
-if (guideCta && 'IntersectionObserver' in window) {
-    new IntersectionObserver((entries) => {
-        guideInView = entries.some((entry) => entry.isIntersecting);
-        guideSync();
-    }, { threshold: 0.2 }).observe(guideCta);
-}
-
-if (guideTrail && 'IntersectionObserver' in window) {
-    new IntersectionObserver((entries) => {
-        trailVisible = entries.some((entry) => entry.isIntersecting);
-        if (!trailVisible && !trailStarted) {
-            window.clearTimeout(trailTimer);
-            trailQueued = false;
-        }
-        queueTrail();
-        trailSync();
-    }, { threshold: 0.5 }).observe(guideTrail);
-}
-
-document.addEventListener('visibilitychange', guideSync);
-guideReducedMotion.addEventListener?.('change', guideSync);
-
-onBootReady(startGuide);
+import('./landing-model.js').then(({ initScene }) => {
+    showModel = initScene(studio);
+    showModel(models[active]);
+}).catch(error => console.warn('Using still previews for this browser.', error));
