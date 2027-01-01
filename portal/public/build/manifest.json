@@ -33,7 +33,7 @@
     "isEntry": true
   },
   "resources/css/landing.css": {
-    "file": "assets/landing-BLWTfehM.css",
+    "file": "assets/landing-C68a8fsv.css",
     "name": "landing",
     "names": [
       "landing.css"
@@ -71,13 +71,13 @@
     ]
   },
   "resources/js/landing-model.js": {
-    "file": "assets/landing-model-DH2kVd20.js",
+    "file": "assets/landing-model-D1-11J0j.js",
     "name": "landing-model",
     "src": "resources/js/landing-model.js",
     "isDynamicEntry": true
   },
   "resources/js/landing.js": {
-    "file": "assets/landing-B0PucHgQ.js",
+    "file": "assets/landing-Cf-pYRMZ.js",
     "name": "landing",
     "src": "resources/js/landing.js",
     "isEntry": true,
